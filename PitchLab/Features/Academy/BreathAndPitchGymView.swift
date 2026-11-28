@@ -26,7 +26,7 @@ struct AcademyDrillPreview: View {
         List {
             Text(drill.instruction)
             NavigationLink("打开实时练习") {
-                PracticeGate { AcademyDrillView(drill: drill) }.navigationTitle(drill.title)
+                AcademyDrillView(drill: drill).navigationTitle(drill.title)
             }
         }
         .navigationTitle(drill.title)

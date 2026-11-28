@@ -12,6 +12,7 @@ struct SupportSettingsButton: View {
 }
 
 struct SupportSettingsView: View {
+    @EnvironmentObject private var languageStore: AppLanguageStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var showMailUnavailable = false
@@ -22,7 +23,15 @@ struct SupportSettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section { PracticeAccessPanel() }
+                Section("settings.language.section") {
+                    Picker("settings.language.label", selection: $languageStore.selection) {
+                        ForEach(AppLanguage.allCases) { language in
+                            Text(language.displayTitle).tag(language)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("settings-language-picker")
+                }
                 Section {
                     Button {
                         sendFeedback()
@@ -67,7 +76,7 @@ struct SupportSettingsView: View {
         var components = URLComponents()
         components.scheme = "mailto"
         components.path = Self.email
-        components.queryItems = [URLQueryItem(name: "subject", value: String(localized: "support.subject"))]
+        components.queryItems = [URLQueryItem(name: "subject", value: AppLanguageStore.localized("support.subject"))]
         guard let url = components.url else { showMailUnavailable = true; return }
         openURL(url) { accepted in
             if !accepted { showMailUnavailable = true }

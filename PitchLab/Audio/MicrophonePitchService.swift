@@ -141,7 +141,7 @@ final class MicrophonePitchService: ObservableObject {
                 }
             }
         @unknown default:
-            fail(.failed(String(localized: "无法读取麦克风权限状态")))
+            fail(.failed(AppLanguageStore.localized("无法读取麦克风权限状态")))
         }
     }
 
@@ -188,7 +188,7 @@ final class MicrophonePitchService: ObservableObject {
             let format = input.outputFormat(forBus: 0)
             guard format.sampleRate.isFinite, format.sampleRate > 0, format.channelCount > 0 else {
                 try? session.setActive(false, options: .notifyOthersOnDeactivation)
-                fail(.failed(String(localized: "未找到可用的麦克风输入")))
+                fail(.failed(AppLanguageStore.localized("未找到可用的麦克风输入")))
                 return
             }
             let sampleRate = format.sampleRate

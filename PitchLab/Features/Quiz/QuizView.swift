@@ -6,26 +6,25 @@ struct QuizView: View {
 
     var body: some View {
         NavigationStack {
-            PracticeGate {
-                ScrollView {
-                    VStack(spacing: 24) {
-                        if model.session.isFinished {
-                            results
-                        } else {
-                            quiz
-                        }
+            ScrollView {
+                VStack(spacing: 24) {
+                    if model.session.isFinished {
+                        results
+                    } else {
+                        quiz
                     }
-                    .padding()
                 }
-                .background(Color(.systemGroupedBackground))
-                .onAppear { if !model.session.isFinished { model.playCurrent() } }
-                .onDisappear { model.stop() }
+                .padding()
             }
+            .background(Color(.systemGroupedBackground))
+            .onAppear { if !model.session.isFinished { model.playCurrent() } }
+            .onDisappear { model.stop() }
             .navigationTitle("听音测试")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
                     NavigationLink("考级") { GradedExamView() }
                         .accessibilityIdentifier("academy-quiz-exams")
+                    SupportSettingsButton()
                 }
             }
         }
@@ -84,7 +83,7 @@ struct QuizView: View {
                     .font(.title.bold())
                 Text("\(model.session.score) / \(model.session.notes.count)")
                     .font(.system(size: 64, weight: .bold, design: .rounded))
-                Text("正确率 \(model.session.score * 100 / max(model.session.notes.count, 1))%")
+                Text(AppLanguageStore.localizedFormat("正确率 %lld%%", model.session.score * 100 / max(model.session.notes.count, 1)))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity)

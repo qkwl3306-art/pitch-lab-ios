@@ -18,6 +18,8 @@ jobs:
         run: brew install xcodegen
       - name: Generate Xcode project
         run: xcodegen generate
+      - name: Verify Swift sources and localization catalogs
+        run: python3 scripts/verify_swift_and_dsp.py
       - name: Compile simulator app and tests
         run: xcodebuild build-for-testing -project PitchLab.xcodeproj -scheme PitchLab -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
       - name: Select simulator
@@ -48,7 +50,29 @@ jobs:
       - name: Build unsigned device app
         run: xcodebuild build -project PitchLab.xcodeproj -scheme PitchLab -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
       - name: Verify launch screen and document declarations
-        run: python3 -c 'import plistlib; p="build/Build/Products/Release-iphoneos/PitchLab.app/Info.plist"; data=plistlib.load(open(p,"rb")); assert "UILaunchScreen" in data, data.keys(); assert data["NSMicrophoneUsageDescription"], data.keys(); types=data["UTImportedTypeDeclarations"]; exts={ext for item in types for ext in item.get("UTTypeTagSpecification",{}).get("public.filename-extension",[])}; assert {"svp","musicxml","mxl","lrc"} <= exts, exts; docs={t for item in data["CFBundleDocumentTypes"] for t in item["LSItemContentTypes"]}; assert {"com.qkwl3306art.pitchlab.svp","public.midi-audio"} <= docs, docs'
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+
+          app = Path("build/Build/Products/Release-iphoneos/PitchLab.app")
+          with (app / "Info.plist").open("rb") as handle:
+              data = plistlib.load(handle)
+          assert "UILaunchScreen" in data, data.keys()
+          assert data["NSMicrophoneUsageDescription"], data.keys()
+          types = data["UTImportedTypeDeclarations"]
+          exts = {ext for item in types for ext in item.get("UTTypeTagSpecification", {}).get("public.filename-extension", [])}
+          assert {"svp", "musicxml", "mxl", "lrc"} <= exts, exts
+          docs = {kind for item in data["CFBundleDocumentTypes"] for kind in item["LSItemContentTypes"]}
+          assert {"com.qkwl3306art.pitchlab.svp", "public.midi-audio"} <= docs, docs
+          assert data["CFBundleDevelopmentRegion"] == "zh-Hans", data
+          assert {"zh-Hans", "en"} <= set(data.get("CFBundleLocalizations", [])), data
+          assert data["CFBundleAllowMixedLocalizations"] is True, data
+          for language in ("zh-Hans", "en"):
+              for table in ("Localizable.strings", "InfoPlist.strings"):
+                  path = app / f"{language}.lproj" / table
+                  assert path.is_file(), path
+          PY
       - name: Package unsigned IPA
         shell: bash
         run: |

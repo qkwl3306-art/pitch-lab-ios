@@ -8,37 +8,37 @@ enum AcademyDrill: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .breath: String(localized: "呼吸与 sss 气流")
-        case .sustain: String(localized: "气息耐力测量")
-        case .onset: String(localized: "平衡起音")
-        case .closure: String(localized: "元音闭合")
-        case .steady: String(localized: "单音稳音")
-        case .intervals: String(localized: "音程跳进")
-        case .major: String(localized: "大调音阶")
-        case .minor: String(localized: "自然小调音阶")
-        case .pentatonic: String(localized: "五声音阶")
-        case .arpeggio: String(localized: "三和弦琶音")
-        case .chromatic: String(localized: "半音阶")
-        case .bridge: String(localized: "换声区 Siren")
-        case .vibrato: String(localized: "颤音控制")
-        case .dynamics: String(localized: "Messa di Voce 强弱控制")
-        case .riffs: String(localized: "R&B 五声转音")
+        case .breath: AppLanguageStore.localized("呼吸与 sss 气流")
+        case .sustain: AppLanguageStore.localized("气息耐力测量")
+        case .onset: AppLanguageStore.localized("平衡起音")
+        case .closure: AppLanguageStore.localized("元音闭合")
+        case .steady: AppLanguageStore.localized("单音稳音")
+        case .intervals: AppLanguageStore.localized("音程跳进")
+        case .major: AppLanguageStore.localized("大调音阶")
+        case .minor: AppLanguageStore.localized("自然小调音阶")
+        case .pentatonic: AppLanguageStore.localized("五声音阶")
+        case .arpeggio: AppLanguageStore.localized("三和弦琶音")
+        case .chromatic: AppLanguageStore.localized("半音阶")
+        case .bridge: AppLanguageStore.localized("换声区 Siren")
+        case .vibrato: AppLanguageStore.localized("颤音控制")
+        case .dynamics: AppLanguageStore.localized("Messa di Voce 强弱控制")
+        case .riffs: AppLanguageStore.localized("R&B 五声转音")
         }
     }
 
     var instruction: String {
         switch self {
-        case .breath: String(localized: "吸气时感受腰腹轻轻扩张。跟随计时圈缓慢发 sss，保持气流和麦克风距离稳定。")
-        case .sustain: String(localized: "自然吸气，轻松唱一个元音。尽量维持音高，感觉需要换气时就结束。计时上限 30 秒。")
-        case .onset: String(localized: "先安静一拍，再轻松唱「啊」。让气流和声音一起开始，保持两秒。")
-        case .closure: String(localized: "用舒适音高和说话般的音量持续唱「啊」三秒。保持元音和麦克风距离一致。")
-        case .steady: String(localized: "先听参考音，等目标音出现时开始模唱。盯住靶心，保持音高和气流稳定。")
-        case .intervals: String(localized: "依次唱出目标音，越过中间音。每次跳进后在新音高上站稳。")
-        case .major, .minor, .pentatonic, .arpeggio, .chromatic: String(localized: "先听示范，再按目标顺序唱。每个音保持到下一个音出现。")
-        case .bridge: String(localized: "用唇颤或「呜」从舒适的低音慢慢滑到高音，穿过换声区，保持音量平稳。")
-        case .vibrato: String(localized: "先唱稳音，再放松地持续颤音至少两秒。目标是每秒 4.5–7 次、上下约 30–80 音分。")
-        case .dynamics: String(localized: "用同一个音从弱到强再回到弱。跟着菱形包络，保持音高和距离不变。")
-        case .riffs: String(localized: "先慢速分组唱五声音型，再跟拍连起来。每个经过音都要清晰。")
+        case .breath: AppLanguageStore.localized("吸气时感受腰腹轻轻扩张。跟随计时圈缓慢发 sss，保持气流和麦克风距离稳定。")
+        case .sustain: AppLanguageStore.localized("自然吸气，轻松唱一个元音。尽量维持音高，感觉需要换气时就结束。计时上限 30 秒。")
+        case .onset: AppLanguageStore.localized("先安静一拍，再轻松唱「啊」。让气流和声音一起开始，保持两秒。")
+        case .closure: AppLanguageStore.localized("用舒适音高和说话般的音量持续唱「啊」三秒。保持元音和麦克风距离一致。")
+        case .steady: AppLanguageStore.localized("先听参考音，等目标音出现时开始模唱。盯住靶心，保持音高和气流稳定。")
+        case .intervals: AppLanguageStore.localized("依次唱出目标音，越过中间音。每次跳进后在新音高上站稳。")
+        case .major, .minor, .pentatonic, .arpeggio, .chromatic: AppLanguageStore.localized("先听示范，再按目标顺序唱。每个音保持到下一个音出现。")
+        case .bridge: AppLanguageStore.localized("用唇颤或「呜」从舒适的低音慢慢滑到高音，穿过换声区，保持音量平稳。")
+        case .vibrato: AppLanguageStore.localized("先唱稳音，再放松地持续颤音至少两秒。目标是每秒 4.5–7 次、上下约 30–80 音分。")
+        case .dynamics: AppLanguageStore.localized("用同一个音从弱到强再回到弱。跟着菱形包络，保持音高和距离不变。")
+        case .riffs: AppLanguageStore.localized("先慢速分组唱五声音型，再跟拍连起来。每个经过音都要清晰。")
         }
     }
 
@@ -156,10 +156,13 @@ final class AcademyStore: ObservableObject {
 }
 
 struct AcademyEarQuestion: Equatable {
-    let prompt: String
-    let options: [String]
+    let promptKey: String
+    let optionKeys: [String]
     let correctIndex: Int
     let notes: [Int]
+
+    var prompt: String { AppLanguageStore.localized(promptKey) }
+    var options: [String] { optionKeys.map(AppLanguageStore.localized) }
 
     func events() -> [ToneSequenceEvent] {
         notes.enumerated().map { ToneSequenceEvent(midi: $0.element, onset: Double($0.offset) * 0.48, duration: 0.36) }

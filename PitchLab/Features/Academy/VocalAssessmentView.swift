@@ -99,7 +99,8 @@ struct VocalAssessmentView: View {
                 }
             }
         } else {
-            Text(low == nil ? "先录舒适最低音" : "再录舒适最高音").font(.headline)
+            let prompt: LocalizedStringKey = low == nil ? "先录舒适最低音" : "再录舒适最高音"
+            Text(prompt).font(.headline)
             AcademyCaptureControls(recording: recording, measurement: .hold, seconds: 3)
         }
         if low != nil, !recording.isRecording {
@@ -173,7 +174,7 @@ struct VocalAssessmentView: View {
                 guard let floor = notes.min(), let ceiling = notes.max(),
                       floor <= Double(range.low + 2) * 100, ceiling >= Double(range.high - 2) * 100,
                       ceiling - floor >= 180 else {
-                    feedback = String(localized: "滑音覆盖不足，请从舒适低音滑到舒适高音。")
+                    feedback = AppLanguageStore.localized("滑音覆盖不足，请从舒适低音滑到舒适高音。")
                     return
                 }
                 estimatedPassaggio = result.suggestedPassaggio(in: range)
@@ -182,27 +183,27 @@ struct VocalAssessmentView: View {
             } else if let midi = result.stableMIDINote {
                 if let low {
                     if midi >= low + 2 { high = midi }
-                    else { feedback = String(localized: "最高音需要比已记录的最低音至少高两个半音。") }
+                    else { feedback = AppLanguageStore.localized("最高音需要比已记录的最低音至少高两个半音。") }
                 } else { low = midi }
             } else {
-                feedback = String(localized: "有效稳音不足。请保持同一个舒适音高再试。")
+                feedback = AppLanguageStore.localized("有效稳音不足。请保持同一个舒适音高再试。")
             }
         case 1:
             guard result.stableHold >= 0.65 else {
-                feedback = String(localized: "有效稳音不足。请保持同一个舒适音高再试。")
+                feedback = AppLanguageStore.localized("有效稳音不足。请保持同一个舒适音高再试。")
                 return
             }
             melody = VocalPerformance.melody(result.readings, events: echo.events)
         case 2:
             if result.stableHold >= 0.8 { mpt = max(mpt ?? 0, result.stableHold) }
-            else { feedback = String(localized: "有效稳音不足。请保持同一个舒适音高再试。") }
+            else { feedback = AppLanguageStore.localized("有效稳音不足。请保持同一个舒适音高再试。") }
         default:
             if measuringControl {
                 technique = controlExercise.evaluate(result).measurements?.technique
-                if technique == nil { feedback = String(localized: "请持续发声至少两秒，再测量强弱控制。") }
+                if technique == nil { feedback = AppLanguageStore.localized("请持续发声至少两秒，再测量强弱控制。") }
             } else {
                 closure = result.closureScore
-                if closure == nil { feedback = String(localized: "元音信号不足。请在安静环境中重试稳态元音。") }
+                if closure == nil { feedback = AppLanguageStore.localized("元音信号不足。请在安静环境中重试稳态元音。") }
             }
         }
     }
@@ -234,6 +235,7 @@ struct AcademyEarQuestionView: View {
     @State private var heard = false
 
     var body: some View {
+        let options = question.options
         VStack(alignment: .leading, spacing: 10) {
             Text("听辨题 \(position) / \(count)").font(.caption).foregroundStyle(.secondary)
             Text(question.prompt).font(.headline)
@@ -242,8 +244,8 @@ struct AcademyEarQuestionView: View {
                 heard = true
             }
             .buttonStyle(.borderedProminent)
-            ForEach(question.options.indices, id: \.self) { index in
-                Button(question.options[index]) { answer(index) }
+            ForEach(options.indices, id: \.self) { index in
+                Button(options[index]) { answer(index) }
                     .buttonStyle(.bordered)
                     .disabled(!heard || recording.isPlaying)
             }

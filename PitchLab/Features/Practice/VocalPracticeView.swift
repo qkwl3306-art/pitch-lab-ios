@@ -10,7 +10,6 @@ private struct SavedPhraseProgress: Codable {
 }
 
 struct VocalPracticeView: View {
-    @EnvironmentObject private var access: PracticeAccessStore
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var store: ScoreStore
     let score: StoredScore
@@ -46,10 +45,10 @@ struct VocalPracticeView: View {
             if let melody, let phrase {
                 practiceContent(melody: melody, phrase: phrase)
             } else {
-                ContentUnavailableView(String(localized: "没有可练习的旋律"), systemImage: "music.note")
+                ContentUnavailableView("没有可练习的旋律", systemImage: "music.note")
             }
             lyricControls
-            rangeControls.disabled(!access.access.allowsPractice)
+            rangeControls
         }
         .sheet(isPresented: $showLyricsFile) {
             FileDocumentPicker(onPick: importLyrics, onCancel: { showLyricsFile = false })
@@ -69,9 +68,9 @@ struct VocalPracticeView: View {
         .sheet(isPresented: $showPhraseText) {
             phraseTextSheet
         }
-        .alert(String(localized: "操作失败"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button(String(localized: "好")) { errorMessage = nil }
-        } message: { Text(errorMessage ?? String(localized: "未知错误")) }
+        .alert("操作失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
+            Button("好") { errorMessage = nil }
+        } message: { Text(errorMessage ?? AppLanguageStore.localized("未知错误")) }
         .onChange(of: model.feedback) { _, feedback in
             guard let feedback else { return }
             attempts[selectedPhrase, default: 0] += 1
@@ -81,23 +80,19 @@ struct VocalPracticeView: View {
         }
         .onAppear {
             loadProgress()
-            prewarmIfAllowed()
+            prewarmIfReady()
         }
         .onChange(of: range, initial: true) { _, range in model.vocalRange = range }
-        .onChange(of: selectedPhrase) { _, _ in prewarmIfAllowed() }
+        .onChange(of: selectedPhrase) { _, _ in prewarmIfReady() }
         .onChange(of: showRange) { _, showing in
-            if !showing { prewarmIfAllowed() }
+            if !showing { prewarmIfReady() }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { prewarmIfAllowed() }
+            if phase == .active { prewarmIfReady() }
             if phase == .background, model.phase == .idle { model.stop() }
         }
         .onChange(of: practiceMode) { _, mode in model.changeMode(mode) }
         .onDisappear { model.stop() }
-        .onChange(of: access.access.allowsPractice) { _, allowed in
-            if allowed { prewarmIfAllowed() }
-            else { model.stop(); showRange = false }
-        }
     }
 
     @ViewBuilder
@@ -106,7 +101,6 @@ struct VocalPracticeView: View {
         let feedback: PhraseFeedback? = model.feedback ?? savedFeedback
         phraseControls(melody: melody, phrase: phrase)
         practiceControls(melody: melody, phrase: phrase)
-            .disabled(!access.access.allowsPractice)
         PitchLane(score: melody, phrase: phrase, shift: shift, readings: model.readings,
                   targetNoteIndex: model.targetNoteIndex, targetCents: model.tuningCents,
                   holdProgress: model.holdProgress, passedNotes: model.passedNoteIndices,
@@ -118,24 +112,23 @@ struct VocalPracticeView: View {
             VocalPlacementPanel(anchor: anchor, live: model.livePlacementFeedback,
                                 isPlayingReference: model.isPlayingReference)
         }
-        if !access.access.allowsPractice { PracticeAccessPanel() }
         if let feedback { results(feedback) }
     }
 
     private var pasteLyricsSheet: some View {
         NavigationStack {
             VStack(alignment: .leading) {
-                Text(String(localized: "每行一句歌词，依次对应自动分出的句子。"))
+                Text("每行一句歌词，依次对应自动分出的句子。")
                     .foregroundStyle(.secondary)
                 TextEditor(text: $pastedLyrics)
                     .border(.secondary.opacity(0.3))
             }
             .padding()
-            .navigationTitle(String(localized: "粘贴歌词"))
+            .navigationTitle("粘贴歌词")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "取消")) { showPaste = false } }
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { showPaste = false } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "保存")) {
+                    Button("保存") {
                         do {
                             let lines = try LyricsParser.parseTXT(data: Data(pastedLyrics.utf8))
                             try store.setLyrics(lines, for: current)
@@ -151,11 +144,11 @@ struct VocalPracticeView: View {
         NavigationStack {
             TextEditor(text: $phraseText)
                 .padding()
-                .navigationTitle(String(localized: "编辑本句歌词"))
+                .navigationTitle("编辑本句歌词")
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(String(localized: "取消")) { showPhraseText = false } }
+                    ToolbarItem(placement: .cancellationAction) { Button("取消") { showPhraseText = false } }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "保存")) {
+                        Button("保存") {
                             guard phrases.indices.contains(selectedPhrase) else { return }
                             var changed = phrases
                             changed[selectedPhrase].text = phraseText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -167,18 +160,18 @@ struct VocalPracticeView: View {
         }
     }
 
-    private func prewarmIfAllowed() {
-        if access.access.allowsPractice, !showRange, melody != nil, phrase != nil { model.prewarmCapture() }
+    private func prewarmIfReady() {
+        if !showRange, melody != nil, phrase != nil { model.prewarmCapture() }
     }
 
     private var lyricControls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "歌词")).font(.headline)
-            Text(String(localized: "导入 LRC／TXT，或按每行一句粘贴。LRC 时间会匹配最近的句子。"))
+            Text("歌词").font(.headline)
+            Text("导入 LRC／TXT，或按每行一句粘贴。LRC 时间会匹配最近的句子。")
                 .font(.caption).foregroundStyle(.secondary)
             HStack {
-                Button(String(localized: "导入歌词"), systemImage: "doc.text") { showLyricsFile = true }
-                Button(String(localized: "粘贴歌词"), systemImage: "doc.on.clipboard") { showPaste = true }
+                Button("导入歌词", systemImage: "doc.text") { showLyricsFile = true }
+                Button("粘贴歌词", systemImage: "doc.on.clipboard") { showPaste = true }
             }
             .buttonStyle(.bordered)
         }
@@ -201,9 +194,9 @@ struct VocalPracticeView: View {
     private var rangeControls: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(String(localized: "适合我的调")).font(.headline)
+                Text("适合我的调").font(.headline)
                 Spacer()
-                Button(range == nil ? String(localized: "测量音域") : String(localized: "重测音域")) { model.stop(); showRange = true }
+                Button(range == nil ? AppLanguageStore.localized("测量音域") : AppLanguageStore.localized("重测音域")) { model.stop(); showRange = true }
             }
             if let range {
                 Text("舒适音域 \(NoteMath.name(midi: range.low))～\(NoteMath.name(midi: range.high))")
@@ -212,7 +205,7 @@ struct VocalPracticeView: View {
                     recommendation(melody: melody, range: range)
                 }
             } else {
-                Text(String(localized: "先唱出舒适的最低音和最高音，便可推荐整首歌的调。"))
+                Text("先唱出舒适的最低音和最高音，便可推荐整首歌的调。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             transposeControls
@@ -223,7 +216,7 @@ struct VocalPracticeView: View {
 
     private func recommendation(melody: VocalScore, range: VocalRange) -> some View {
         let advice = KeyRecommendation.recommend(notes: melody.notes.map(\.midi), range: range)
-        let keyName = advice.semitones == 0 ? String(localized: "原调") : String(format: String(localized: "%+d 半音"), advice.semitones)
+        let keyName = advice.semitones == 0 ? AppLanguageStore.localized("原调") : AppLanguageStore.localizedFormat("%+d 半音", advice.semitones)
         let lowName = advice.lowestNote.map(NoteMath.name(midi:)) ?? "—"
         let highName = advice.highestNote.map(NoteMath.name(midi:)) ?? "—"
         return VStack(alignment: .leading, spacing: 5) {
@@ -234,36 +227,39 @@ struct VocalPracticeView: View {
                 Text("仍有 \(advice.outOfRangeNoteCount) 个音超出舒适音域")
                     .font(.caption).foregroundStyle(.orange)
             }
-            Button(String(localized: "应用建议调")) { changeShift(to: advice.semitones) }
+            Button("应用建议调") { changeShift(to: advice.semitones) }
                 .buttonStyle(.bordered)
         }
     }
 
     private var transposeControls: some View {
         HStack {
-            Text(String(localized: "整首移调")).font(.subheadline)
+            Text("整首移调").font(.subheadline)
             Spacer()
             Button { changeShift(to: shift - 1) } label: { Image(systemName: "minus.circle.fill") }
+                .accessibilityLabel("降低半音")
                 .disabled(shift <= -12)
-            Text(shift == 0 ? String(localized: "原调") : String(format: "%+d", shift))
+            Text(shift == 0 ? AppLanguageStore.localized("原调") : AppLanguageStore.localizedFormat("%+d", shift))
                 .frame(minWidth: 48).monospacedDigit()
             Button { changeShift(to: shift + 1) } label: { Image(systemName: "plus.circle.fill") }
+                .accessibilityLabel("升高半音")
                 .disabled(shift >= 12)
         }
         .buttonStyle(.borderless)
     }
 
     private func phraseControls(melody: VocalScore, phrase: VocalPhrase) -> some View {
-        let title: String = phrase.text == "第 \(phrase.id + 1) 句"
-            ? String(localized: "第 \(phrase.id + 1) 句")
+        let isDefaultTitle = phrase.text.isEmpty || phrase.text == "第 \(phrase.id + 1) 句"
+        let title = isDefaultTitle
+            ? AppLanguageStore.localizedFormat("第 %lld 句", phrase.id + 1)
             : phrase.text
         return VStack(alignment: .leading, spacing: 10) {
             Text("第 \(selectedPhrase + 1) / \(phrases.count) 句")
                 .font(.headline)
             Text(title).font(.title3.bold())
-            Button(String(localized: "编辑本句歌词")) { phraseText = phrase.text; showPhraseText = true }
+            Button("编辑本句歌词") { phraseText = isDefaultTitle ? "" : phrase.text; showPhraseText = true }
                 .font(.caption)
-            let result = passed.contains(selectedPhrase) ? String(localized: "已达标") : String(localized: "待达标")
+            let result = passed.contains(selectedPhrase) ? AppLanguageStore.localized("已达标") : AppLanguageStore.localized("待达标")
             Text("\(phrase.noteRange.count) 个音 · 已练 \(attempts[selectedPhrase, default: 0]) 次 · \(result)")
                 .font(.caption).foregroundStyle(.secondary)
             noteStrip(melody: melody, phrase: phrase)
@@ -280,15 +276,15 @@ struct VocalPracticeView: View {
                 }
             }
             HStack {
-                Button(String(localized: "上句")) { model.resetForPhraseChange(); selectedPhrase -= 1 }.disabled(selectedPhrase == 0)
-                Button(String(localized: "下句")) { model.resetForPhraseChange(); selectedPhrase += 1 }.disabled(selectedPhrase >= phrases.count - 1)
+                Button("上句") { model.resetForPhraseChange(); selectedPhrase -= 1 }.disabled(selectedPhrase == 0)
+                Button("下句") { model.resetForPhraseChange(); selectedPhrase += 1 }.disabled(selectedPhrase >= phrases.count - 1)
             }
             .buttonStyle(.bordered)
             if selectedPhrase < phrases.count - 1 {
                 HStack {
-                    Text(String(localized: "调整本句结尾"))
-                    Button(String(localized: "少一个音")) { moveBoundary(by: -1, melody: melody) }
-                    Button(String(localized: "多一个音")) { moveBoundary(by: 1, melody: melody) }
+                    Text("调整本句结尾")
+                    Button("少一个音") { moveBoundary(by: -1, melody: melody) }
+                    Button("多一个音") { moveBoundary(by: 1, melody: melody) }
                 }
                 .font(.caption)
                 .buttonStyle(.bordered)
@@ -327,10 +323,10 @@ struct VocalPracticeView: View {
             if status == .passed || model.passedNoteIndices.contains(index) {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             } else if model.skippedNoteIndices.contains(index) {
-                Text(String(localized: "重练")).font(.caption2).foregroundStyle(.orange)
+                Text("重练").font(.caption2).foregroundStyle(.orange)
             } else if isTarget {
-                let cents = model.targetCents.map { String(format: "%+.0f¢", $0) }
-                Text(cents ?? String(localized: "唱这个音"))
+                let cents = model.targetCents.map { AppLanguageStore.localizedFormat("%+.0f¢", $0) }
+                Text(cents ?? AppLanguageStore.localized("唱这个音"))
                     .font(.caption2).foregroundStyle(.orange)
             } else { Text(" ").font(.caption2) }
         }
@@ -345,14 +341,14 @@ struct VocalPracticeView: View {
                 Text("当前音高：\(model.currentName)")
                 Spacer()
                 switch model.phase {
-                case .idle: Text(String(localized: "准备好了"))
-                case .starting: Text(String(localized: "正在开启麦克风"))
-                case .listening: Text(String(localized: "持续识别中"))
-                case .finished: Text(String(localized: "本句完成 · 可立即重练"))
+                case .idle: Text("准备好了")
+                case .starting: Text("正在开启麦克风")
+                case .listening: Text("持续识别中")
+                case .finished: Text("本句完成 · 可立即重练")
                 }
             }
             .font(.subheadline)
-            Picker(String(localized: "练习方式"), selection: $practiceMode) {
+            Picker("练习方式", selection: $practiceMode) {
                 ForEach(SelfPacedPracticeMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
@@ -370,12 +366,12 @@ struct VocalPracticeView: View {
             .font(.caption)
             .controlSize(.small)
             if model.microphoneStatus == .denied {
-                Text(String(localized: "请到系统设置中开启麦克风权限。"))
+                Text("请到系统设置中开启麦克风权限。")
                     .foregroundStyle(.orange)
             } else if case .failed(let message) = model.microphoneStatus {
                 Text("麦克风启动失败：\(message)").foregroundStyle(.red)
             }
-            Text(String(localized: "保持开启即可持续识别。音高稳定落在目标 ±50 音分内即算唱准；短暂停顿不会漏判，可反复尝试。"))
+            Text("保持开启即可持续识别。音高稳定落在目标 ±50 音分内即算唱准；短暂停顿不会漏判，可反复尝试。")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
@@ -384,7 +380,7 @@ struct VocalPracticeView: View {
 
     private func targetHeader(targetName: String, phrase: VocalPhrase) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(String(localized: "当前目标音")).font(.caption).foregroundStyle(.secondary)
+            Text("当前目标音").font(.caption).foregroundStyle(.secondary)
             Text(targetName).font(.largeTitle.bold().monospacedDigit()).foregroundStyle(.orange)
                 .accessibilityIdentifier("practice-target-note")
             Spacer()
@@ -398,12 +394,12 @@ struct VocalPracticeView: View {
 
     private func practiceButtons(melody: VocalScore, phrase: VocalPhrase) -> some View {
         HStack {
-            Button(String(localized: "听示范"), systemImage: "play.fill") {
-                prewarmIfAllowed()
+            Button("听示范", systemImage: "play.fill") {
+                prewarmIfReady()
                 model.preview(score: melody, phrase: phrase, transposition: shift)
             }
             if model.phase == .idle || model.phase == .finished {
-                Button(String(localized: "准备好了"), systemImage: "mic.fill") {
+                Button("准备好了", systemImage: "mic.fill") {
                     if model.phase == .finished {
                         model.restart()
                     } else {
@@ -413,23 +409,23 @@ struct VocalPracticeView: View {
                 .buttonStyle(.borderedProminent)
             } else {
                 if practiceMode == .noteByNote {
-                    Button(String(localized: "下一个音")) { model.advance() }.buttonStyle(.borderedProminent)
+                    Button("下一个音") { model.advance() }.buttonStyle(.borderedProminent)
                 }
-                Button(String(localized: "跳过")) { model.skipCurrent() }.buttonStyle(.bordered)
+                Button("跳过") { model.skipCurrent() }.buttonStyle(.bordered)
             }
-            Button(String(localized: "停止")) { model.stop() }
+            Button("停止") { model.stop() }
         }
         .buttonStyle(.bordered)
     }
 
     @ViewBuilder
     private var cueOptions: some View {
-        Toggle(String(localized: "导音提示"), isOn: $model.autoPlayCue)
+        Toggle("导音提示", isOn: $model.autoPlayCue)
         if practiceMode == .noteByNote {
-            Toggle(String(localized: "自动进音"), isOn: $model.autoAdvanceNoteByNote)
+            Toggle("自动进音", isOn: $model.autoAdvanceNoteByNote)
         }
         if model.targetNoteIndex != nil {
-            Button(String(localized: "听本音"), systemImage: "speaker.wave.2") {
+            Button("听本音", systemImage: "speaker.wave.2") {
                 model.playCurrentTargetCue()
             }
             .buttonStyle(.bordered)
@@ -437,7 +433,7 @@ struct VocalPracticeView: View {
     }
 
     private func results(_ feedback: PhraseFeedback) -> some View {
-        let title: String = feedback.passed ? String(localized: "本句通过，可以练下一句") : String(localized: "标出的音再练一次")
+        let title: String = feedback.passed ? AppLanguageStore.localized("本句通过，可以练下一句") : AppLanguageStore.localized("标出的音再练一次")
         let color: Color = feedback.passed ? .green : .orange
         return VStack(alignment: .leading, spacing: 8) {
             Text(title)
@@ -459,10 +455,10 @@ struct VocalPracticeView: View {
             Text("第 \(number) 音 · \(NoteMath.name(midi: note.targetMIDI))")
             Spacer()
             Text(statusText(note.status))
-            if let cents = note.cents { Text(String(format: String(localized: "%+.0f 音分"), cents)) }
+            if let cents = note.cents { Text(AppLanguageStore.localizedFormat("%+.0f 音分", cents)) }
             if note.status != .passed {
-                Button(String(localized: "重练")) {
-                    guard access.access.allowsPractice, let melody, let phrase else { return }
+                Button("重练") {
+                    guard let melody, let phrase else { return }
                     model.retry(noteIndex: note.noteIndex, score: melody, phrase: phrase,
                                 transposition: shift, mode: practiceMode, previousFeedback: feedback)
                 }
@@ -475,10 +471,10 @@ struct VocalPracticeView: View {
 
     private func statusText(_ status: NoteFeedbackStatus) -> String {
         switch status {
-        case .passed: String(localized: "唱准")
-        case .high: String(localized: "偏高")
-        case .low: String(localized: "偏低")
-        case .missed: String(localized: "待重练")
+        case .passed: AppLanguageStore.localized("唱准")
+        case .high: AppLanguageStore.localized("偏高")
+        case .low: AppLanguageStore.localized("偏低")
+        case .missed: AppLanguageStore.localized("待重练")
         }
     }
 
@@ -544,7 +540,7 @@ private struct PitchLane: View {
             }
             if targetNoteIndex != nil {
                 ProgressView(value: holdProgress) {
-                    Text(String(localized: "稳定音准")).font(.caption2)
+                    Text("稳定音准").font(.caption2)
                 }
                 .tint(holdProgress == 1 ? .green : .accentColor)
             }
@@ -610,9 +606,9 @@ private struct PitchLane: View {
             }
             context.stroke(sung, with: .color(.orange), style: StrokeStyle(lineWidth: 2, lineCap: .round))
         }
-        .accessibilityLabel(String(localized: "旋律与跟唱音高曲线"))
+        .accessibilityLabel("旋律与跟唱音高曲线")
         .overlay(alignment: .topLeading) {
-            if !readings.isEmpty { Text(String(localized: "最近 8 秒")).font(.caption2).foregroundStyle(.secondary) }
+            if !readings.isEmpty { Text("最近 8 秒").font(.caption2).foregroundStyle(.secondary) }
         }
     }
 
@@ -651,8 +647,8 @@ private struct TuningNeedle: View {
         }
         .frame(width: 49)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "与目标音的偏差"))
-        .accessibilityValue(cents.map { String(format: String(localized: "%+.0f 音分"), $0) } ?? "—")
+        .accessibilityLabel("与目标音的偏差")
+        .accessibilityValue(cents.map { AppLanguageStore.localizedFormat("%+.0f 音分", $0) } ?? "—")
     }
 
     private func tick(_ label: String, at y: CGFloat) -> some View {
@@ -671,7 +667,7 @@ private struct VocalPlacementPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "发声位置导航")).font(.headline)
+            Text("发声位置导航").font(.headline)
             HStack(spacing: 8) {
                 Text("\(anchor.zoneLabel) · \(anchor.targetNoteName)")
                     .font(.caption.bold())
@@ -688,7 +684,7 @@ private struct VocalPlacementPanel: View {
                     .font(.caption).foregroundStyle(.orange)
             }
             if isPlayingReference {
-                Label(String(localized: "先听导音，结束后轻轻起唱"), systemImage: "speaker.wave.2")
+                Label("先听导音，结束后轻轻起唱", systemImage: "speaker.wave.2")
                     .font(.caption).foregroundStyle(.secondary)
             } else if let live {
                 VStack(alignment: .leading, spacing: 3) {
@@ -739,7 +735,6 @@ private final class RangeCaptureModel: ObservableObject {
 }
 
 private struct VocalRangeCaptureView: View {
-    @EnvironmentObject private var access: PracticeAccessStore
     let onSave: (VocalRange) -> Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = RangeCaptureModel()
@@ -750,41 +745,38 @@ private struct VocalRangeCaptureView: View {
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 20) {
-                Text(String(localized: "先用舒服的声音唱最低音，持续约两秒后点“记录最低音”；再唱舒服的最高音。不要勉强压低或拉高。"))
+                Text("先用舒服的声音唱最低音，持续约两秒后点“记录最低音”；再唱舒服的最高音。不要勉强压低或拉高。")
                 Text("当前：\(model.current.map(NoteMath.name(midi:)) ?? "—")")
                     .font(.title.bold())
                 HStack {
-                    Button(String(localized: "开始测量")) { model.start() }
-                    Button(low == nil ? String(localized: "记录最低音") : String(localized: "记录最高音")) {
+                    Button("开始测量") { model.start() }
+                    Button(low == nil ? AppLanguageStore.localized("记录最低音") : AppLanguageStore.localized("记录最高音")) {
                         if let note = model.capture() {
                             if low == nil { low = note } else { high = note }
-                        } else { error = String(localized: "声音不够稳定，请持续唱同一个音后再记录。") }
+                        } else { error = AppLanguageStore.localized("声音不够稳定，请持续唱同一个音后再记录。") }
                     }
                 }
                 .buttonStyle(.bordered)
                 Text("最低：\(low.map(NoteMath.name(midi:)) ?? "—") · 最高：\(high.map(NoteMath.name(midi:)) ?? "—")")
                 if let low, let high {
-                    Text(String(localized: "可手动微调测量结果"))
+                    Text("可手动微调测量结果")
                     Stepper("最低 \(NoteMath.name(midi: low))", value: Binding(get: { low }, set: { self.low = $0 }), in: 24...96)
                     Stepper("最高 \(NoteMath.name(midi: high))", value: Binding(get: { high }, set: { self.high = $0 }), in: 24...96)
-                    Button(String(localized: "保存舒适音域")) {
-                        guard low <= high else { error = String(localized: "最低音需要低于最高音"); return }
+                    Button("保存舒适音域") {
+                        guard low <= high else { error = AppLanguageStore.localized("最低音需要低于最高音"); return }
                         onSave(VocalRange(low: low, high: high))
                         dismiss()
                     }
                     .buttonStyle(.borderedProminent)
                 }
-                if model.status == .denied { Text(String(localized: "请到系统设置中开启麦克风权限。")) }
+                if model.status == .denied { Text("请到系统设置中开启麦克风权限。") }
                 if let error { Text(error).foregroundStyle(.red) }
                 Spacer()
             }
             .padding()
-            .navigationTitle(String(localized: "测量舒适音域"))
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(String(localized: "关闭")) { dismiss() } } }
+            .navigationTitle("测量舒适音域")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("关闭") { dismiss() } } }
             .onDisappear { model.stop() }
-        .onChange(of: access.access.allowsPractice) { _, allowed in
-            if !allowed { model.stop(); dismiss() }
-        }
         }
     }
 }

@@ -104,7 +104,7 @@ final class AcademyRecording: ObservableObject {
             try? await Task.sleep(for: .seconds(seconds + 4))
             guard !Task.isCancelled, let self, self.isRecording else { return }
             self.cancel()
-            self.status = .failed(String(localized: "没有收到足够的麦克风数据，请重试。"))
+            self.status = .failed(AppLanguageStore.localized("没有收到足够的麦克风数据，请重试。"))
         }
     }
 

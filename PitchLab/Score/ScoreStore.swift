@@ -11,6 +11,17 @@ enum ScoreKind: String, Codable, Hashable {
 }
 
 struct StoredScore: Identifiable, Codable {
+    enum DefaultName: String, Codable {
+        case photo, untitled
+
+        var localized: String {
+            switch self {
+            case .photo: AppLanguageStore.localized("照片乐谱")
+            case .untitled: AppLanguageStore.localized("未命名乐谱")
+            }
+        }
+    }
+
     let id: UUID
     let name: String
     let fileName: String
@@ -18,9 +29,12 @@ struct StoredScore: Identifiable, Codable {
     let notes: [Int]
     let vocalScore: VocalScore?
     var phrases: [VocalPhrase]
+    private let defaultName: DefaultName?
+
+    var displayName: String { defaultName?.localized ?? name }
 
     init(id: UUID, name: String, fileName: String, kind: ScoreKind, notes: [Int],
-         vocalScore: VocalScore? = nil, phrases: [VocalPhrase] = []) {
+         vocalScore: VocalScore? = nil, phrases: [VocalPhrase] = [], defaultName: DefaultName? = nil) {
         self.id = id
         self.name = name
         self.fileName = fileName
@@ -28,10 +42,11 @@ struct StoredScore: Identifiable, Codable {
         self.notes = notes
         self.vocalScore = vocalScore
         self.phrases = phrases
+        self.defaultName = defaultName
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, fileName, kind, notes, vocalScore, phrases
+        case id, name, fileName, kind, notes, vocalScore, phrases, defaultName
     }
 
     init(from decoder: Decoder) throws {
@@ -43,6 +58,7 @@ struct StoredScore: Identifiable, Codable {
         notes = try values.decode([Int].self, forKey: .notes)
         vocalScore = try values.decodeIfPresent(VocalScore.self, forKey: .vocalScore)
         phrases = try values.decodeIfPresent([VocalPhrase].self, forKey: .phrases) ?? []
+        defaultName = try values.decodeIfPresent(DefaultName.self, forKey: .defaultName)
     }
 }
 
@@ -110,11 +126,12 @@ final class ScoreStore: ObservableObject {
     }
 
     @discardableResult
-    func importImage(_ data: Data, name: String = String(localized: "照片乐谱")) throws -> StoredScore {
+    func importImage(_ data: Data, name: String? = nil) throws -> StoredScore {
         guard let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.9) else {
             throw ScoreImportError.invalidImage
         }
-        return try add(data: jpeg, name: name, kind: .image, notes: [], ext: "jpg")
+        return try add(data: jpeg, name: name ?? "", kind: .image, notes: [], ext: "jpg",
+                       defaultName: name == nil ? .photo : nil)
     }
 
     func remove(_ score: StoredScore) {
@@ -171,13 +188,16 @@ final class ScoreStore: ObservableObject {
     }
 
     private func add(data: Data, name: String, kind: ScoreKind, notes: [Int], ext: String,
-                     vocalScore: VocalScore? = nil, phrases: [VocalPhrase] = []) throws -> StoredScore {
+                     vocalScore: VocalScore? = nil, phrases: [VocalPhrase] = [],
+                     defaultName: StoredScore.DefaultName? = nil) throws -> StoredScore {
         let id = UUID()
         let fileName = "\(id.uuidString).\(ext)"
         let destination = directory.appendingPathComponent(fileName)
         try data.write(to: destination, options: .atomic)
-        let score = StoredScore(id: id, name: name.isEmpty ? String(localized: "未命名乐谱") : name, fileName: fileName,
-                                kind: kind, notes: notes, vocalScore: vocalScore, phrases: phrases)
+        let generatedName = defaultName ?? (name.isEmpty ? .untitled : nil)
+        let score = StoredScore(id: id, name: generatedName?.localized ?? name, fileName: fileName,
+                                kind: kind, notes: notes, vocalScore: vocalScore, phrases: phrases,
+                                defaultName: generatedName)
         items.insert(score, at: 0)
         do {
             try saveManifest()

@@ -103,14 +103,14 @@ struct AcademyExercisePanel: View {
             airflowVisual
         case .onset:
             AcademyMetric(label: "起音斜率", value: recording.onset?.slopeDBPerSec, unit: "dB/s")
-            Text(recording.onset?.state.label ?? String(localized: "先安静一拍")).font(.footnote)
+            Text(recording.onset?.state.label ?? AppLanguageStore.localized("先安静一拍")).font(.footnote)
         case .hold:
             AcademyMetric(label: "最长稳定发声（MPT）", value: recording.result?.stableHold, unit: "s")
         case .closure:
             ClosureDashboard(recording: recording)
         case .vibrato:
             AcademyTrace(recordings: recording.recentReadings.suffix(125), showPitch: true)
-            Text(recording.vibrato?.state.label ?? String(localized: "持续发声至少 1.5 秒"))
+            Text(recording.vibrato?.state.label ?? AppLanguageStore.localized("持续发声至少 1.5 秒"))
             AcademyMetric(label: "颤音频率", value: recording.vibrato?.rateHz, unit: "Hz")
             AcademyMetric(label: "上下幅度", value: recording.vibrato?.extentCents, unit: "¢")
             AcademyMetric(label: "规律度", value: recording.vibrato?.regularity, unit: "/ 100")
@@ -203,7 +203,7 @@ private struct AcademyPitchTarget: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Text(target ?? String(localized: "等待目标音")).font(.title2.bold())
+            Text(target ?? AppLanguageStore.localized("等待目标音")).font(.title2.bold())
             GeometryReader { proxy in
                 pitchBar(size: proxy.size)
             }

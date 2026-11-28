@@ -9,9 +9,9 @@ enum SelfPacedPracticeMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .noteByNote: String(localized: "逐音练习")
-        case .progressive: String(localized: "递进练句")
-        case .wholePhrase: String(localized: "整句跟唱")
+        case .noteByNote: AppLanguageStore.localized("逐音练习")
+        case .progressive: AppLanguageStore.localized("递进练句")
+        case .wholePhrase: AppLanguageStore.localized("整句跟唱")
         }
     }
 }

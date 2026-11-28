@@ -47,6 +47,7 @@ final class ScoreStoreVocalTests: XCTestCase {
 
         let restored = ScoreStore(directory: directory)
         XCTAssertEqual(restored.items.count, 1)
+        XCTAssertEqual(restored.items[0].displayName, "旧乐谱")
         XCTAssertNil(restored.items[0].vocalScore)
         XCTAssertTrue(restored.items[0].phrases.isEmpty)
     }

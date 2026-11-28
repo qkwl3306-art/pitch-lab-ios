@@ -44,7 +44,9 @@ struct GradedExamView: View {
             }
             Section("实唱任务") {
                 ForEach(blueprint.tasks) { task in
-                    LabeledContent(task.drill.title, value: task.minimum.formatted(.number.precision(.fractionLength(0))))
+                    LabeledContent(task.drill.title) {
+                        Text(task.minimum, format: .number.precision(.fractionLength(0)))
+                    }
                 }
             }
             Section {
@@ -57,7 +59,7 @@ struct GradedExamView: View {
                         NavigationLink("设置换声点") { AcademyPassaggioEditor(profile: profile) }
                     } else {
                         NavigationLink("开始考级") {
-                            PracticeGate { AcademyExamSession(blueprint: blueprint, profile: profile) }
+                            AcademyExamSession(blueprint: blueprint, profile: profile)
                                 .navigationTitle("L\(blueprint.level) 考级")
                                 .navigationBarTitleDisplayMode(.inline)
                         }
@@ -128,7 +130,8 @@ private struct AcademyExamSession: View {
 
     private func attemptResults(_ attempt: AcademyExamAttempt) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(attempt.passed ? "已通过" : "尚未通过", systemImage: attempt.passed ? "checkmark.seal.fill" : "arrow.counterclockwise")
+            let status: LocalizedStringKey = attempt.passed ? "已通过" : "尚未通过"
+            Label(status, systemImage: attempt.passed ? "checkmark.seal.fill" : "arrow.counterclockwise")
                 .font(.title2.bold())
             AcademyMetric(label: "总分", value: attempt.total, unit: "/ 100")
             AcademyMetric(label: "听辨", value: attempt.ear, unit: "/ 100")
@@ -136,7 +139,7 @@ private struct AcademyExamSession: View {
             ForEach(Array(blueprint.tasks.enumerated()), id: \.offset) { item in
                 let score = attempt.taskScores[item.offset]
                 LabeledContent(item.element.drill.title) {
-                    Text(score.formatted(.number.precision(.fractionLength(1))))
+                    Text(score, format: .number.precision(.fractionLength(1)))
                         .foregroundStyle(score >= item.element.minimum ? Color.teal : .orange)
                 }
             }

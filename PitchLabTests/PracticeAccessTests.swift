@@ -2,19 +2,34 @@ import XCTest
 @testable import PitchLab
 
 final class PracticeAccessTests: XCTestCase {
-    func testTrialExpiresExactlyAtSevenDays() {
-        let start = Date(timeIntervalSince1970: 1_000)
-        let end = start.addingTimeInterval(604_800)
-        XCTAssertEqual(PracticeAccess.evaluate(trialStarted: start, purchased: false, now: end.addingTimeInterval(-1)), .trial(until: end))
-        XCTAssertEqual(PracticeAccess.evaluate(trialStarted: start, purchased: false, now: end), .locked)
+    func testEvaluationAlwaysAllowsPractice() {
+        let now = Date(timeIntervalSince1970: 1_780_000_000)
+        let trialStarts: [Date?] = [
+            nil,
+            now.addingTimeInterval(-8 * 24 * 60 * 60),
+            now.addingTimeInterval(-7 * 24 * 60 * 60),
+            now.addingTimeInterval(-1),
+            now,
+            now.addingTimeInterval(1)
+        ]
+
+        for trialStarted in trialStarts {
+            for purchased in [false, true] {
+                let access = PracticeAccess.evaluate(trialStarted: trialStarted, purchased: purchased, now: now)
+                XCTAssertEqual(access, .unlocked)
+                XCTAssertTrue(access.allowsPractice)
+            }
+        }
     }
 
-    func testPurchaseOverridesExpiredTrial() {
-        XCTAssertEqual(PracticeAccess.evaluate(trialStarted: .distantPast, purchased: true, now: Date()), .unlocked)
-    }
-
-    func testMissingOrFutureTransactionDoesNotGrantAccess() {
-        XCTAssertEqual(PracticeAccess.evaluate(trialStarted: nil, purchased: false, now: Date()), .locked)
-        XCTAssertEqual(PracticeAccess.evaluate(trialStarted: .distantFuture, purchased: false, now: Date()), .locked)
+    @MainActor
+    func testStoreAlwaysAllowsPractice() async {
+        let store = PracticeAccessStore()
+        XCTAssertEqual(store.access, .unlocked)
+        XCTAssertTrue(store.access.allowsPractice)
+        await store.run()
+        store.updateAccess()
+        XCTAssertEqual(store.access, .unlocked)
+        XCTAssertTrue(store.access.allowsPractice)
     }
 }

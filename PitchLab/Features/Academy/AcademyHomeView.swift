@@ -25,7 +25,7 @@ struct AcademyHomeView: View {
                     Section("今日课表 · \(plan.minutes) 分钟") {
                         ForEach(plan.entries) { entry in
                             NavigationLink {
-                                PracticeGate { AcademyDrillView(drill: entry.drill, entry: entry) }
+                                AcademyDrillView(drill: entry.drill, entry: entry)
                                     .navigationTitle(entry.drill.title)
                             } label: {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -70,7 +70,7 @@ struct AcademyHomeView: View {
             Text("从零基础到声乐大师").font(.title2.bold())
             if let profile = store.progress.profile {
                 let level = AcademyCurriculum.levels[store.progress.currentLevel]
-                Text(store.progress.completedAcademy ? String(localized: "已完成全部八级考核") : String(localized: "当前 L\(level.number) · \(level.title)"))
+                Text(store.progress.completedAcademy ? AppLanguageStore.localized("已完成全部八级考核") : AppLanguageStore.localizedFormat("当前 L%lld · %@", level.number, level.title))
                     .font(.headline).foregroundStyle(.teal)
                 LabeledContent("舒适音域", value: "\(NoteMath.name(midi: profile.range.low)) – \(NoteMath.name(midi: profile.range.high))")
                 AcademyMetric(label: "最长稳定发声（MPT）", value: store.progress.latestMPT, unit: "s")
@@ -80,7 +80,7 @@ struct AcademyHomeView: View {
             } else {
                 Text("测量舒适音域、听辨与模唱、气息耐力和元音闭合，生成第一份练音课表。")
                     .foregroundStyle(.secondary)
-                NavigationLink("开始免费入学测评") { VocalAssessmentView() }
+                NavigationLink("开始入学测评") { VocalAssessmentView() }
                     .font(.headline)
                     .accessibilityIdentifier("academy-assessment")
             }
@@ -93,7 +93,7 @@ struct AcademyHomeView: View {
             Text(level.objective)
             if level.number == 0 {
                 Text("音高表示声音的高低。一个半音等于 100 音分。模唱时先听示范，跟着开始提示进入，再把音保持到下一拍。")
-                NavigationLink("开始免费入学测评") { VocalAssessmentView() }
+                NavigationLink("开始入学测评") { VocalAssessmentView() }
             }
             ForEach(level.drills) { drill in
                 NavigationLink(drill.title) { AcademyDrillPreview(drill: drill) }
@@ -141,7 +141,7 @@ private struct AcademyGrowthView: View {
                 if store.progress.attempts.isEmpty { Text("还没有考级记录").foregroundStyle(.secondary) }
                 ForEach(store.progress.attempts.reversed()) { attempt in
                     VStack(alignment: .leading, spacing: 5) {
-                        let status = attempt.passed ? String(localized: "已通过") : String(localized: "尚未通过")
+                        let status = attempt.passed ? AppLanguageStore.localized("已通过") : AppLanguageStore.localized("尚未通过")
                         Text("L\(attempt.level) · \(status) · \(attempt.total, format: .number.precision(.fractionLength(1)))")
                             .font(.headline)
                         Text(attempt.date, format: .dateTime.month().day().hour().minute())

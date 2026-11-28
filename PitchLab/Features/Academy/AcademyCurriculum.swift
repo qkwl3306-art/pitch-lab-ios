@@ -2,10 +2,12 @@ import Foundation
 
 struct AcademyLevel: Identifiable {
     let number: Int
-    let title: String
-    let objective: String
+    let titleKey: String
+    let objectiveKey: String
     let drills: [AcademyDrill]
     var id: Int { number }
+    var title: String { AppLanguageStore.localized(titleKey) }
+    var objective: String { AppLanguageStore.localized(objectiveKey) }
 }
 
 struct AcademyDayPlan {
@@ -23,15 +25,15 @@ struct AcademyDayPlan {
 
 enum AcademyCurriculum {
     static let levels = [
-        AcademyLevel(number: 0, title: String(localized: "零基础入门"), objective: String(localized: "认识音高、音分和节拍，完成四步入学测评。"), drills: []),
-        AcademyLevel(number: 1, title: String(localized: "呼吸与起音"), objective: String(localized: "先建立均匀的气流，再让声音和气流同时开始。"), drills: [.breath, .sustain, .onset]),
-        AcademyLevel(number: 2, title: String(localized: "声带闭合地基"), objective: String(localized: "从轻柔哼鸣过渡到舒适的稳态元音。"), drills: [.closure, .onset]),
-        AcademyLevel(number: 3, title: String(localized: "单音与音程稳音"), objective: String(localized: "模唱目标音，把音程跳进和稳音连起来。"), drills: [.steady, .intervals]),
-        AcademyLevel(number: 4, title: String(localized: "音阶与视唱练耳"), objective: String(localized: "辨认调式和音型，按谱唱大小调、五声与琶音。"), drills: [.major, .minor, .pentatonic, .arpeggio, .chromatic]),
-        AcademyLevel(number: 5, title: String(localized: "换声区桥接与混声"), objective: String(localized: "逐步滑过换声区，听辨跳音和音量突变。"), drills: [.bridge, .arpeggio]),
-        AcademyLevel(number: 6, title: String(localized: "颤音与强弱控制"), objective: String(localized: "在固定音高上练强弱包络，再练均匀的颤音。"), drills: [.vibrato, .dynamics]),
-        AcademyLevel(number: 7, title: String(localized: "转音敏捷与风格演绎"), objective: String(localized: "把五声音型以稳定节奏连成 R&B 转音。"), drills: [.riffs, .pentatonic, .chromatic]),
-        AcademyLevel(number: 8, title: String(localized: "大师综合考核"), objective: String(localized: "综合视唱、换声、颤音、强弱与转音。"), drills: [.bridge, .vibrato, .dynamics, .riffs])
+        AcademyLevel(number: 0, titleKey: "零基础入门", objectiveKey: "认识音高、音分和节拍，完成四步入学测评。", drills: []),
+        AcademyLevel(number: 1, titleKey: "呼吸与起音", objectiveKey: "先建立均匀的气流，再让声音和气流同时开始。", drills: [.breath, .sustain, .onset]),
+        AcademyLevel(number: 2, titleKey: "声带闭合地基", objectiveKey: "从轻柔哼鸣过渡到舒适的稳态元音。", drills: [.closure, .onset]),
+        AcademyLevel(number: 3, titleKey: "单音与音程稳音", objectiveKey: "模唱目标音，把音程跳进和稳音连起来。", drills: [.steady, .intervals]),
+        AcademyLevel(number: 4, titleKey: "音阶与视唱练耳", objectiveKey: "辨认调式和音型，按谱唱大小调、五声与琶音。", drills: [.major, .minor, .pentatonic, .arpeggio, .chromatic]),
+        AcademyLevel(number: 5, titleKey: "换声区桥接与混声", objectiveKey: "逐步滑过换声区，听辨跳音和音量突变。", drills: [.bridge, .arpeggio]),
+        AcademyLevel(number: 6, titleKey: "颤音与强弱控制", objectiveKey: "在固定音高上练强弱包络，再练均匀的颤音。", drills: [.vibrato, .dynamics]),
+        AcademyLevel(number: 7, titleKey: "转音敏捷与风格演绎", objectiveKey: "把五声音型以稳定节奏连成 R&B 转音。", drills: [.riffs, .pentatonic, .chromatic]),
+        AcademyLevel(number: 8, titleKey: "大师综合考核", objectiveKey: "综合视唱、换声、颤音、强弱与转音。", drills: [.bridge, .vibrato, .dynamics, .riffs])
     ]
 
     static func plan(scores: FiveDimensionScore?, mpt: Double?, range: VocalRange?, level: Int = 8) -> AcademyDayPlan {
@@ -107,25 +109,25 @@ enum AcademyCurriculum {
     }
 
     private static func direction(_ notes: [Int], _ correct: Int) -> AcademyEarQuestion {
-        AcademyEarQuestion(prompt: String(localized: "第二个音比第一个音怎样？"),
-                           options: [String(localized: "更高"), String(localized: "更低"), String(localized: "相同")],
+        AcademyEarQuestion(promptKey: "第二个音比第一个音怎样？",
+                           optionKeys: ["更高", "更低", "相同"],
                            correctIndex: correct, notes: notes)
     }
 
     private static func interval(_ notes: [Int], _ correct: Int) -> AcademyEarQuestion {
-        AcademyEarQuestion(prompt: String(localized: "两个音之间的音程是什么？"),
-                           options: [String(localized: "大二度"), String(localized: "大三度"), String(localized: "纯五度")],
+        AcademyEarQuestion(promptKey: "两个音之间的音程是什么？",
+                           optionKeys: ["大二度", "大三度", "纯五度"],
                            correctIndex: correct, notes: notes)
     }
 
     private static func mode(_ notes: [Int], _ correct: Int) -> AcademyEarQuestion {
-        AcademyEarQuestion(prompt: String(localized: "这组分解和弦属于哪种调式？"),
-                           options: [String(localized: "大调"), String(localized: "小调")], correctIndex: correct, notes: notes)
+        AcademyEarQuestion(promptKey: "这组分解和弦属于哪种调式？",
+                           optionKeys: ["大调", "小调"], correctIndex: correct, notes: notes)
     }
 
     private static func shape(_ notes: [Int], _ correct: Int) -> AcademyEarQuestion {
-        AcademyEarQuestion(prompt: String(localized: "这段旋律的走向是什么？"),
-                           options: [String(localized: "先升后降"), String(localized: "先降后升"), String(localized: "持续上行")],
+        AcademyEarQuestion(promptKey: "这段旋律的走向是什么？",
+                           optionKeys: ["先升后降", "先降后升", "持续上行"],
                            correctIndex: correct, notes: notes)
     }
 }

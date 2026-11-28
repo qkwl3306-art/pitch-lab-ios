@@ -30,7 +30,7 @@ struct ClosureLabView: View {
             Section {
                 Text(ClosureMetrics.disclaimer).font(.footnote).foregroundStyle(.secondary)
                 NavigationLink("打开实时仪表盘") {
-                    PracticeGate { AcademyDrillView(drill: .closure) }
+                    AcademyDrillView(drill: .closure)
                         .navigationTitle("实时闭合仪表盘")
                 }
             }

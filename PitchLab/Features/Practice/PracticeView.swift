@@ -3,7 +3,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct PracticeView: View {
-    @EnvironmentObject private var access: PracticeAccessStore
     @StateObject private var store = ScoreStore()
     @StateObject private var model = PracticeViewModel()
     @State private var selectedID: UUID?
@@ -26,12 +25,12 @@ struct PracticeView: View {
                 .padding()
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle(selectedScore?.name ?? String(localized: "练唱"))
+            .navigationTitle(selectedScore?.displayName ?? AppLanguageStore.localized("练唱"))
             .navigationBarTitleDisplayMode(selectedScore?.kind == .vocal ? .inline : .automatic)
             .toolbar {
                 if selectedScore != nil {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(String(localized: "乐谱库"), systemImage: "chevron.left") {
+                        Button("乐谱库", systemImage: "chevron.left") {
                             model.stop()
                             selectedID = nil
                         }
@@ -59,18 +58,15 @@ struct PracticeView: View {
                     photoItem = nil
                 }
             }
-            .alert(String(localized: "导入失败"), isPresented: Binding(
+            .alert("导入失败", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
             )) {
-                Button(String(localized: "好"), role: .cancel) { errorMessage = nil }
+                Button("好", role: .cancel) { errorMessage = nil }
             } message: {
-                Text(errorMessage ?? String(localized: "未知错误"))
+                Text(errorMessage ?? AppLanguageStore.localized("未知错误"))
             }
             .onDisappear { model.stop() }
-            .onChange(of: access.access.allowsPractice) { _, allowed in
-                if !allowed { model.stop() }
-            }
             .onAppear { seedVocalScoreForUITest() }
         }
     }
@@ -78,27 +74,27 @@ struct PracticeView: View {
     private var library: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(String(localized: "导入乐谱，开始练唱"))
+                Text("导入乐谱，开始练唱")
                     .font(.title2.bold())
-                Text(String(localized: "支持 SVP／MIDI 人声旋律、MusicXML、MXL、PDF 和乐谱照片。人声旋律可配歌词逐句练唱。"))
+                Text("支持 SVP／MIDI 人声旋律、MusicXML、MXL、PDF 和乐谱照片。人声旋律可配歌词逐句练唱。")
                     .foregroundStyle(.secondary)
             }
             HStack {
                 Button { showFiles = true } label: {
-                    Label(String(localized: "从文件导入"), systemImage: "folder.badge.plus")
+                    Label("从文件导入", systemImage: "folder.badge.plus")
                 }
                 .buttonStyle(.borderedProminent)
                 PhotosPicker(selection: $photoItem, matching: .images) {
-                    Label(String(localized: "从照片导入"), systemImage: "photo.on.rectangle")
+                    Label("从照片导入", systemImage: "photo.on.rectangle")
                 }
                 .buttonStyle(.bordered)
             }
             if store.items.isEmpty {
-                ContentUnavailableView(String(localized: "还没有乐谱"), systemImage: "music.note.list", description: Text(String(localized: "先导入一份乐谱或照片")))
+                ContentUnavailableView("还没有乐谱", systemImage: "music.note.list", description: Text("先导入一份乐谱或照片"))
                     .frame(maxWidth: .infinity)
                     .padding(.top, 50)
             } else {
-                Text(String(localized: "我的乐谱"))
+                Text("我的乐谱")
                     .font(.headline)
                 ForEach(store.items) { score in
                     Button { open(score) } label: {
@@ -108,8 +104,8 @@ struct PracticeView: View {
                                 .frame(width: 38, height: 38)
                                 .background(.mint.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
                             VStack(alignment: .leading) {
-                                Text(score.name).font(.headline)
-                                Text(score.kind == .vocal ? String(localized: "\(score.phrases.count) 句人声旋律") : score.kind == .musicXML ? String(localized: "\(score.notes.count) 个可练习音符") : String(localized: "看谱练唱"))
+                                Text(score.displayName).font(.headline)
+                                Text(score.kind == .vocal ? AppLanguageStore.localizedFormat("%lld 句人声旋律", score.phrases.count) : score.kind == .musicXML ? AppLanguageStore.localizedFormat("%lld 个可练习音符", score.notes.count) : AppLanguageStore.localized("看谱练唱"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -121,7 +117,7 @@ struct PracticeView: View {
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
-                        Button(String(localized: "删除乐谱"), role: .destructive) { store.remove(score) }
+                        Button("删除乐谱", role: .destructive) { store.remove(score) }
                     }
                 }
             }
@@ -133,96 +129,102 @@ struct PracticeView: View {
             if score.kind == .vocal {
                 VocalPracticeView(store: store, score: score)
             } else {
-            scorePreview(score)
-            if !access.access.allowsPractice { PracticeAccessPanel() }
-            Group {
-            if let session = model.session {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        Text(String(localized: "移调"))
-                            .font(.headline)
-                        Spacer()
-                        Button { model.transpose(by: -1) } label: {
-                            Image(systemName: "minus.circle.fill")
-                        }
-                        .disabled(session.transposition <= -12)
-                        Text(session.transposition == 0 ? String(localized: "原调") : String(format: String(localized: "%+d 半音"), session.transposition))
-                            .font(.subheadline.monospacedDigit())
-                            .frame(minWidth: 78)
-                        Button { model.transpose(by: 1) } label: {
-                            Image(systemName: "plus.circle.fill")
-                        }
-                        .disabled(session.transposition >= 12)
-                    }
-                    .buttonStyle(.borderless)
-                    Text("目标音 \(session.index + 1) / \(session.notes.count)")
-                        .font(.headline)
-                    Text("本轮已达标 \(session.passedCount) / \(session.notes.count)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(model.targetName)
-                            .font(.system(size: 48, weight: .bold, design: .rounded))
-                        Spacer()
-                        Label(session.currentPassed ? String(localized: "已达标") : String(localized: "待练习"), systemImage: session.currentPassed ? "checkmark.circle.fill" : "circle.dotted")
-                            .foregroundStyle(session.currentPassed ? .green : .secondary)
-                    }
-                    Text("当前声音：\(model.currentName)  ·  \(model.pitchHz.map { String(format: "%.1f Hz", $0) } ?? "—")")
-                    Text("与目标相差：\(model.cents.map { String(format: String(localized: "%+.0f 音分"), $0) } ?? "—")")
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        Button(String(localized: "上一个"), systemImage: "chevron.left") { model.previous() }
-                            .disabled(session.index == 0)
-                        Button(String(localized: "听目标音"), systemImage: "play.fill") { model.playTarget() }
-                        Button(String(localized: "下一个"), systemImage: "chevron.right") { model.next() }
-                            .disabled(session.index >= session.notes.count - 1)
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .padding(20)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 24))
-            } else {
-                Text(String(localized: "边看谱边唱，下面会显示你的实时音高。PDF 和图片暂不自动识谱。"))
-                    .foregroundStyle(.secondary)
+                scorePreview(score)
+                scorePracticeControls
             }
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 12) {
+    @ViewBuilder
+    private var scorePracticeControls: some View {
+        if let session = model.session {
+            VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(String(localized: "实时音高"))
+                    Text("移调")
                         .font(.headline)
                     Spacer()
-                    Text(model.currentName)
-                        .font(.title2.bold().monospacedDigit())
-                        .foregroundStyle(.mint)
+                    Button { model.transpose(by: -1) } label: {
+                        Image(systemName: "minus.circle.fill")
+                    }
+                    .accessibilityLabel("降低半音")
+                    .disabled(session.transposition <= -12)
+                    Text(session.transposition == 0 ? AppLanguageStore.localized("原调") : AppLanguageStore.localizedFormat("%+d 半音", session.transposition))
+                        .font(.subheadline.monospacedDigit())
+                        .frame(minWidth: 78)
+                    Button { model.transpose(by: 1) } label: {
+                        Image(systemName: "plus.circle.fill")
+                    }
+                    .accessibilityLabel("升高半音")
+                    .disabled(session.transposition >= 12)
                 }
-                PitchCurve(readings: model.history)
-                    .frame(height: 150)
+                .buttonStyle(.borderless)
+                Text("目标音 \(session.index + 1) / \(session.notes.count)")
+                    .font(.headline)
+                Text("本轮已达标 \(session.passedCount) / \(session.notes.count)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(model.targetName)
+                        .font(.system(size: 48, weight: .bold, design: .rounded))
+                    Spacer()
+                    let status: LocalizedStringKey = session.currentPassed ? "已达标" : "待练习"
+                    Label(status, systemImage: session.currentPassed ? "checkmark.circle.fill" : "circle.dotted")
+                        .foregroundStyle(session.currentPassed ? .green : .secondary)
+                }
+                Text("当前声音：\(model.currentName)  ·  \(model.pitchHz.map { AppLanguageStore.localizedFormat("%.1f Hz", $0) } ?? "—")")
+                Text("与目标相差：\(model.cents.map { AppLanguageStore.localizedFormat("%+.0f 音分", $0) } ?? "—")")
+                    .foregroundStyle(.secondary)
+                HStack {
+                    Button("上一个", systemImage: "chevron.left") { model.previous() }
+                        .disabled(session.index == 0)
+                    Button("听目标音", systemImage: "play.fill") { model.playTarget() }
+                    Button("下一个", systemImage: "chevron.right") { model.next() }
+                        .disabled(session.index >= session.notes.count - 1)
+                }
+                .buttonStyle(.bordered)
             }
             .padding(20)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 24))
-
-            if model.status == .denied {
-                Text(String(localized: "麦克风权限已关闭，请在系统设置中开启。"))
-                    .foregroundStyle(.orange)
-            } else if case .failed(let message) = model.status {
-                Text("音频启动失败：\(message)")
-                    .foregroundStyle(.red)
-            }
-            Button {
-                model.status == .listening ? model.stop() : model.start()
-            } label: {
-                Label(model.status == .listening ? String(localized: "停止练唱") : String(localized: "开始练唱"), systemImage: model.status == .listening ? "stop.fill" : "mic.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.mint)
-            .controlSize(.large)
-            }.disabled(!access.access.allowsPractice)
-            Text(String(localized: "MusicXML 只读取首个分部的单声部旋律；手动切换目标音。连续唱准约 0.3 秒即达标。"))
-                .font(.caption)
+        } else {
+            Text("边看谱边唱，下面会显示你的实时音高。PDF 和图片暂不自动识谱。")
                 .foregroundStyle(.secondary)
-            }
         }
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("实时音高")
+                    .font(.headline)
+                Spacer()
+                Text(model.currentName)
+                    .font(.title2.bold().monospacedDigit())
+                    .foregroundStyle(.mint)
+            }
+            PitchCurve(readings: model.history)
+                .frame(height: 150)
+        }
+        .padding(20)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 24))
+
+        if model.status == .denied {
+            Text("麦克风权限已关闭，请在系统设置中开启。")
+                .foregroundStyle(.orange)
+        } else if case .failed(let message) = model.status {
+            Text("音频启动失败：\(message)")
+                .foregroundStyle(.red)
+        }
+        Button {
+            model.status == .listening ? model.stop() : model.start()
+        } label: {
+            let title: LocalizedStringKey = model.status == .listening ? "停止练唱" : "开始练唱"
+            Label(title, systemImage: model.status == .listening ? "stop.fill" : "mic.fill")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.mint)
+        .controlSize(.large)
+        Text("MusicXML 只读取首个分部的单声部旋律；手动切换目标音。连续唱准约 0.3 秒即达标。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 
     @ViewBuilder
@@ -238,7 +240,7 @@ struct PracticeView: View {
                 .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 20))
         case .musicXML:
             VStack(alignment: .leading, spacing: 12) {
-                Text(String(localized: "旋律音符"))
+                Text("旋律音符")
                     .font(.headline)
                 ScrollView(.horizontal) {
                     HStack(spacing: 8) {

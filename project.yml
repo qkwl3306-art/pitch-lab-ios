@@ -1,6 +1,9 @@
 name: PitchLab
 options:
   bundleIdPrefix: com.qkwl3306art
+  developmentLanguage: zh-Hans
+  knownRegions: [zh-Hans, en]
+  useBaseInternationalization: false
 settings:
   base:
     SWIFT_VERSION: 5.0
@@ -25,7 +28,9 @@ targets:
     info:
       path: PitchLab/Info.plist
       properties:
-        CFBundleDevelopmentRegion: en
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations: [zh-Hans, en]
+        CFBundleAllowMixedLocalizations: true
         CFBundleDisplayName: PitchLab
         NSMicrophoneUsageDescription: PitchLab uses the microphone to measure pitch and vocal acoustics in real time. Audio is processed on your device.
         UILaunchScreen: {}

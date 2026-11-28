@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_IMPORTS = {
     "Accelerate", "AVFoundation", "Charts", "Combine", "CoreGraphics", "Darwin",
-    "Foundation", "FoundationXML", "PDFKit", "PhotosUI", "StoreKit",
+    "Foundation", "FoundationXML", "PDFKit", "PhotosUI",
     "SwiftUI", "UIKit", "UniformTypeIdentifiers", "XCTest", "ZIPFoundation",
     "PitchLab",
 }
@@ -96,7 +96,66 @@ def check_swift(source: str, name: str) -> None:
         assert not {"PitchLab", "XCTest"} & set(imports), f"{name}: test dependency in app"
 
 
+def read_strings(path: Path) -> dict[str, str]:
+    """Read a .strings table and reject malformed or duplicate entries."""
+    source = path.read_text(encoding="utf-8-sig")
+    trivia = re.compile(r"(?:\s+|//[^\n]*|/\*.*?\*/)*", re.S)
+    quoted = r'"((?:\\[^\r\n]|[^"\\\r\n])*)"'
+    entry = re.compile(rf"{quoted}{trivia.pattern}={trivia.pattern}{quoted}{trivia.pattern};", re.S)
+    entries = {}
+    offset = 0
+    while (offset := trivia.match(source, offset).end()) < len(source):
+        line = source.count("\n", 0, offset) + 1
+        match = entry.match(source, offset)
+        assert match, f"{path}:{line}: expected a quoted key and value followed by a semicolon"
+        key, value = match.groups()
+        assert key not in entries, f"{path}:{line}: duplicate key {key!r}"
+        assert key and value, f"{path}:{line}: empty key or translation"
+        entries[key] = value
+        offset = match.end()
+    return entries
+
+
+def verify_localizations() -> None:
+    directories = [ROOT / "PitchLab" / f"{locale}.lproj" for locale in ("en", "zh-Hans")]
+    en, zh = (read_strings(path / "Localizable.strings") for path in directories)
+    assert en.keys() == zh.keys(), (
+        f"Missing zh-Hans keys: {sorted(en.keys() - zh.keys())}\n"
+        f"Missing en keys: {sorted(zh.keys() - en.keys())}"
+    )
+    required = {"学院", "测音高", "钢琴", "听音测试", "练唱", "考级",
+                "settings.language.section", "settings.language.label", "settings.language.system"}
+    assert required <= en.keys(), f"Missing localization keys: {sorted(required - en.keys())}"
+    assert en["学院"] == "Academy" and zh["学院"] == "学院"
+    assert not any(key.startswith("access.") for key in en), "Obsolete purchase strings"
+    format_token = re.compile(r"%(?:%|(?:\d+\$)?[+#0 -]*\d*(?:\.\d+)?(?:ll|l)?[@df])")
+    for key in en:
+        expected = sorted(format_token.findall(key))
+        for locale, entries in (("en", en), ("zh-Hans", zh)):
+            assert sorted(format_token.findall(entries[key])) == expected, f"{locale}: format arguments differ for {key!r}"
+    literal = r'"((?:\\[^\r\n(]|[^"\\\r\n])*)"'
+    key_context = (
+        r"\b(?:AppLanguageStore\.localized(?:Format)?|Text|Button|Label|Section|Picker|Toggle|"
+        r"NavigationLink|ContentUnavailableView|LabeledContent|AcademyMetric|navigationTitle|"
+        r"accessibilityLabel|accessibilityHint|alert)\(\s*(?:label:\s*)?"
+        r"|\b(?:titleKey|objectiveKey|promptKey):\s*"
+    )
+    for path in (ROOT / "PitchLab").rglob("*.swift"):
+        source = path.read_text(encoding="utf-8-sig")
+        keys = set(re.findall(rf"(?:{key_context}){literal}", source))
+        for options in re.findall(r"\boptionKeys:\s*\[([^\]\n]*)\]", source):
+            keys.update(re.findall(literal, options))
+        missing = {key for key in keys - en.keys() if key.strip()}
+        assert not missing, f"{path}: missing localization keys {sorted(missing)}"
+        assert not re.search(r"\bString\(localized:|\bNSLocalizedString\(", source), path
+    for directory in directories:
+        info = read_strings(directory / "InfoPlist.strings")
+        assert {"CFBundleDisplayName", "NSMicrophoneUsageDescription"} <= info.keys()
+    print(f"PASS valid localization tables and identical English/Simplified Chinese keys ({len(en)} keys)")
+
+
 def verify_project() -> None:
+    verify_localizations()
     files = [path for target in ("PitchLab", "PitchLabTests", "PitchLabUITests")
              for path in sorted((ROOT / target).rglob("*.swift"))]
     assert files, "no Swift sources"
@@ -120,12 +179,16 @@ def verify_project() -> None:
     destinations = ("AcademyHomeView", "PitchView", "PianoView", "QuizView", "PracticeView")
     for name in destinations:
         assert f"{name}()" in tabs and any(p.name == f"{name}.swift" for p in files), name
-    assert "PracticeGate { PitchView() }" in tabs and "PracticeGate { PianoView() }" in tabs
+    assert r".environment(\.locale, languageStore.locale)" in tabs
+    assert ".id(languageStore.effectiveLanguageCode)" in tabs
     quiz = (ROOT / "PitchLab/Features/Quiz/QuizView.swift").read_text(encoding="utf-8")
     home = (ROOT / "PitchLab/Features/Academy/AcademyHomeView.swift").read_text(encoding="utf-8")
     practice = (ROOT / "PitchLab/Features/Practice/PracticeView.swift").read_text(encoding="utf-8")
-    assert "GradedExamView()" in quiz and "PracticeGate {" in quiz
-    assert "SupportSettingsButton()" in home and "SupportSettingsButton()" in practice
+    assert "GradedExamView()" in quiz and '"academy-quiz-exams"' in quiz
+    for name, source in (("AcademyHomeView", home), ("PracticeView", practice), ("QuizView", quiz)):
+        assert "SupportSettingsButton()" in source, name
+    for name in ("Pitch", "Piano"):
+        assert "SupportSettingsButton()" in (ROOT / f"PitchLab/Features/{name}/{name}View.swift").read_text(encoding="utf-8")
     assert "VocalAssessmentView()" in home
     assert "IPHONEOS_DEPLOYMENT_TARGET: 17.0" in project and "SWIFT_VERSION: 5.0" in project
     for target in ("PitchLab", "PitchLabTests", "PitchLabUITests"):
@@ -134,6 +197,11 @@ def verify_project() -> None:
     packages = project.split("packages:\n", 1)[1].split("\ntargets:", 1)[0]
     assert re.findall(r"^  (\w+):", packages, re.M) == ["ZIPFoundation"]
     assert "feat/vocal-mastery-suite" in workflow and "xcodegen generate" in workflow
+    assert re.search(r"^  developmentLanguage: zh-Hans$", project, re.M)
+    assert re.search(r"^  knownRegions: \[zh-Hans, en\]$", project, re.M)
+    assert re.search(r"^        CFBundleDevelopmentRegion: zh-Hans$", project, re.M)
+    assert re.search(r"^        CFBundleLocalizations: \[zh-Hans, en\]$", project, re.M)
+    assert re.search(r"^        CFBundleAllowMixedLocalizations: true$", project, re.M)
 
     plist_path = ROOT / "PitchLab/Info.plist"
     usage = re.search(r"^        NSMicrophoneUsageDescription: (.+)$", project, re.M)
@@ -141,17 +209,22 @@ def verify_project() -> None:
     assert "UILaunchScreen: {}" in project and "path: PitchLab/Info.plist" in project
     assert "CFBundleDocumentTypes:" in project and "UTImportedTypeDeclarations:" in project
     assert all(f"[{ext}]" in project for ext in ("svp", "musicxml", "mxl", "lrc"))
-    for locale in ("en", "zh-Hans"):
-        directory = ROOT / "PitchLab" / f"{locale}.lproj"
-        localized_plist = (directory / "InfoPlist.strings").read_text(encoding="utf-8")
-        assert re.search(r'^"NSMicrophoneUsageDescription" = ".+";$', localized_plist, re.M)
-        assert '"学院" =' in (directory / "Localizable.strings").read_text(encoding="utf-8")
     if plist_path.exists():
         with plist_path.open("rb") as handle:
             plist = plistlib.load(handle)
         assert plist["NSMicrophoneUsageDescription"] == usage[1]
         assert "UILaunchScreen" in plist and plist["CFBundleDocumentTypes"] and plist["UTImportedTypeDeclarations"]
+        assert plist["CFBundleDevelopmentRegion"] == "zh-Hans"
+        assert {"zh-Hans", "en"} <= set(plist.get("CFBundleLocalizations", []))
+        assert plist["CFBundleAllowMixedLocalizations"] is True
     print("PASS five tabs, routes, XcodeGen sources, CI branch and Info.plist inputs")
+
+    for path in (ROOT / "PitchLab").rglob("*.swift"):
+        source = path.read_text(encoding="utf-8-sig")
+        assert not re.search(r"\bStoreKit\b|\bAppStore\b|--ui-test-unlocked", source), path
+        if path.parent.name != "Access":
+            assert not re.search(r"\b(?:PracticeAccess(?:Store|Panel)?|PracticeGate|allowsPractice)\b", source), path
+    print("PASS app features have no purchase or trial gates")
 
 
 def db(value: float) -> float:
@@ -521,15 +594,14 @@ def verify_placement_and_flow() -> None:
     assert "session.observe(" not in frame_handler
 
     cue_keys = {"导音提示", "自动进音", "听本音", "稳定音准", "与目标音的偏差", "发声位置导航", "先听导音，结束后轻轻起唱"}
-    coach_keys = set(re.findall(r'String\(localized: "([^"]+)"\)', coach))
+    coach_keys = set(re.findall(r'AppLanguageStore\.localized\("([^"]+)"\)', coach))
     for locale in ("en", "zh-Hans"):
-        strings = (ROOT / "PitchLab" / f"{locale}.lproj/Localizable.strings").read_text(encoding="utf-8")
-        for key in cue_keys | coach_keys:
-            assert len(re.findall(rf'^"{re.escape(key)}" = ".+";$', strings, re.M)) == 1, (locale, key)
+        strings = read_strings(ROOT / "PitchLab" / f"{locale}.lproj/Localizable.strings")
+        assert cue_keys | coach_keys <= strings.keys(), locale
     assert "for index in indices" in view and "else if readings.isEmpty" not in view
     assert re.search(r'Text\(targetName\)[^\n]+\n\s+\.accessibilityIdentifier\("practice-target-note"\)', view)
     assert '"self-paced-mode-picker"' in view and '"self-paced-note-strip"' in view
-    assert re.search(r'if practiceMode == \.noteByNote \{\s*Button\(String\(localized: "下一个音"\)', view)
+    assert re.search(r'if practiceMode == \.noteByNote \{\s*Button\("下一个音"\)', view)
     print("PASS register boundaries, micro-dropout timing, pre-roll and echo guard wiring, localization and UI contracts")
 
 

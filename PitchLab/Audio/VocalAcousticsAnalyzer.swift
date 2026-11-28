@@ -6,10 +6,10 @@ enum VocalClosureState: String, Codable {
 
     var label: String {
         switch self {
-        case .breathy: String(localized: "偏虚漏气")
-        case .balanced: String(localized: "平衡闭合")
-        case .pressed: String(localized: "偏紧挤卡")
-        case .insufficientSignal: String(localized: "等待稳定元音")
+        case .breathy: AppLanguageStore.localized("偏虚漏气")
+        case .balanced: AppLanguageStore.localized("平衡闭合")
+        case .pressed: AppLanguageStore.localized("偏紧挤卡")
+        case .insufficientSignal: AppLanguageStore.localized("等待稳定元音")
         }
     }
 }
@@ -25,7 +25,7 @@ struct ClosureMetrics: Equatable {
     let confidence: Double
     var onsetSlopeDBPerSec: Double? = nil
 
-    static let disclaimer = String(localized: "声学闭合估算，非医疗喉镜诊断。元音、音高、麦克风和环境都会影响数值。")
+    static var disclaimer: String { AppLanguageStore.localized("声学闭合估算，非医疗喉镜诊断。元音、音高、麦克风和环境都会影响数值。") }
 }
 
 struct VocalEnvelopePoint {
@@ -50,9 +50,9 @@ struct VocalOnset {
 
         var label: String {
             switch self {
-            case .breathy: String(localized: "缓慢起音 · 可能漏气")
-            case .balanced: String(localized: "平衡起音")
-            case .hard: String(localized: "快速起音 · 可能偏硬")
+            case .breathy: AppLanguageStore.localized("缓慢起音 · 可能漏气")
+            case .balanced: AppLanguageStore.localized("平衡起音")
+            case .hard: AppLanguageStore.localized("快速起音 · 可能偏硬")
             }
         }
     }
@@ -90,11 +90,11 @@ struct VibratoMetrics {
 
         var label: String {
             switch self {
-            case .healthyVibrato: String(localized: "目标范围内颤音")
-            case .fastTremolo: String(localized: "偏快抖动")
-            case .wideWobble: String(localized: "幅度过宽")
-            case .straightTone: String(localized: "直音")
-            case .irregular: String(localized: "颤音尚不均匀")
+            case .healthyVibrato: AppLanguageStore.localized("目标范围内颤音")
+            case .fastTremolo: AppLanguageStore.localized("偏快抖动")
+            case .wideWobble: AppLanguageStore.localized("幅度过宽")
+            case .straightTone: AppLanguageStore.localized("直音")
+            case .irregular: AppLanguageStore.localized("颤音尚不均匀")
             }
         }
     }

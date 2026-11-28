@@ -17,7 +17,7 @@ struct PitchView: View {
                             .font(.system(size: 84, weight: .bold, design: .rounded))
                             .contentTransition(.numericText())
                             .minimumScaleFactor(0.6)
-                        Text(model.pitchHz.map { String(format: "%.1f Hz", $0) } ?? "唱一个稳定的音")
+                        Text(model.pitchHz.map { AppLanguageStore.localizedFormat("%.1f Hz", $0) } ?? AppLanguageStore.localized("唱一个稳定的音"))
                             .font(.title3.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
@@ -30,7 +30,7 @@ struct PitchView: View {
                             Text("音准偏差")
                                 .font(.headline)
                             Spacer()
-                            Text(model.cents.map { String(format: "%+.0f 音分", $0) } ?? "—")
+                            Text(model.cents.map { AppLanguageStore.localizedFormat("%+.0f 音分", $0) } ?? "—")
                                 .font(.headline.monospacedDigit())
                                 .foregroundStyle(.mint)
                         }
@@ -75,7 +75,8 @@ struct PitchView: View {
 
                     statusContent
                     Button(action: toggleListening) {
-                        Label(model.status == .listening ? "停止测量" : "开始测量", systemImage: model.status == .listening ? "stop.fill" : "mic.fill")
+                        let title: LocalizedStringKey = model.status == .listening ? "停止测量" : "开始测量"
+                        Label(title, systemImage: model.status == .listening ? "stop.fill" : "mic.fill")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
                     }
@@ -90,6 +91,7 @@ struct PitchView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("测音高")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SupportSettingsButton() } }
             .onDisappear { model.stop() }
         }
     }

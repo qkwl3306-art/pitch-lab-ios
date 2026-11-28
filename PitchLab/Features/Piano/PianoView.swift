@@ -57,6 +57,7 @@ struct PianoView: View {
             .padding(.top, 32)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("钢琴")
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { SupportSettingsButton() } }
             .onDisappear { player.stopAll() }
         }
     }

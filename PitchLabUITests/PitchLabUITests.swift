@@ -9,20 +9,29 @@ final class PitchLabUITests: XCTestCase {
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         XCTAssertEqual(app.tabBars.buttons.count, 5)
-        XCTAssertTrue(app.buttons["academy-assessment"].waitForExistence(timeout: 5))
+        let assessment = app.buttons["academy-assessment"]
+        XCTAssertTrue(assessment.waitForExistence(timeout: 5))
         app.buttons["support-settings"].tap()
-        XCTAssertTrue(app.buttons["恢复购买"].waitForExistence(timeout: 5))
-        app.buttons["support-settings-done"].tap()
-        app.buttons["academy-assessment"].tap()
+        chooseLanguage("English", in: app)
+        XCTAssertTrue(app.tabBars.buttons["Academy"].waitForExistence(timeout: 5))
+        XCTAssertEqual(assessment.label, "Start Placement Assessment")
+
+        app.buttons["support-settings"].tap()
+        chooseLanguage("Follow System", in: app)
+        XCTAssertTrue(app.tabBars.buttons["学院"].waitForExistence(timeout: 5))
+        XCTAssertEqual(assessment.label, "开始入学测评")
+        assessment.tap()
         XCTAssertTrue(app.buttons["academy-record"].waitForExistence(timeout: 5))
     }
 
     @MainActor
-    func testExamListRemainsReachableFromLockedEarTrainingTab() {
+    func testExamListRemainsReachableFromEarTrainingTab() {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         app.tabBars.buttons["听音测试"].tap()
+        XCTAssertTrue(app.staticTexts["你听到了哪个音？"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["support-settings"].exists)
         app.buttons["academy-quiz-exams"].tap()
         XCTAssertTrue(app.navigationBars["视唱练耳考级"].waitForExistence(timeout: 5))
     }
@@ -30,7 +39,7 @@ final class PitchLabUITests: XCTestCase {
     @MainActor
     func testPianoOpensAndPlays() {
         let app = XCUIApplication()
-        app.launchArguments += ["--ui-test-unlocked", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         app.tabBars.buttons["钢琴"].tap()
         XCTAssertTrue(app.staticTexts["触摸琴键，听见标准音"].waitForExistence(timeout: 5))
@@ -42,7 +51,7 @@ final class PitchLabUITests: XCTestCase {
     @MainActor
     func testQuizOpensAndReplays() {
         let app = XCUIApplication()
-        app.launchArguments += ["--ui-test-unlocked", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         app.tabBars.buttons["听音测试"].tap()
         XCTAssertTrue(app.staticTexts["你听到了哪个音？"].waitForExistence(timeout: 5))
@@ -54,7 +63,7 @@ final class PitchLabUITests: XCTestCase {
     @MainActor
     func testPracticeLibraryOpens() {
         let app = XCUIApplication()
-        app.launchArguments += ["--ui-test-unlocked", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         app.tabBars.buttons["练唱"].tap()
         XCTAssertTrue(app.staticTexts["导入乐谱，开始练唱"].waitForExistence(timeout: 5))
@@ -65,7 +74,7 @@ final class PitchLabUITests: XCTestCase {
     func testVocalPhrasePracticeOpensAndChangesPhrase() {
         let app = XCUIApplication()
         app.launchArguments.append("--ui-test-vocal-score")
-        app.launchArguments += ["--ui-test-unlocked", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         app.tabBars.buttons["练唱"].tap()
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Vocal UI Test")).firstMatch.tap()
@@ -92,7 +101,31 @@ final class PitchLabUITests: XCTestCase {
         app.tabBars.buttons["Singing"].tap()
         XCTAssertTrue(app.staticTexts["Import a Score to Start Singing"].waitForExistence(timeout: 5))
         app.tabBars.buttons["Pitch"].tap()
-        XCTAssertTrue(app.buttons["Restore Purchases"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Start Measuring"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Pitch"].exists)
+        app.buttons["support-settings"].tap()
+        XCTAssertTrue(languagePicker(in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Send Feedback"].exists)
+        app.buttons["support-settings-done"].tap()
+    }
+
+    @MainActor
+    private func languagePicker(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "settings-language-picker").firstMatch
+    }
+
+    @MainActor
+    private func chooseLanguage(_ title: String, in app: XCUIApplication) {
+        let picker = languagePicker(in: app)
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        let option = app.buttons[title].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        option.tap()
+        let done = app.buttons["support-settings-done"]
+        if done.isHittable { done.tap() }
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: picker)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
     }
 
     @MainActor
@@ -107,7 +140,7 @@ final class PitchLabUITests: XCTestCase {
     func testContinuousPracticeModeRetryAndPhraseContext() {
         let app = XCUIApplication()
         app.launchArguments += ["--ui-test-vocal-score", "--ui-test-practice-capture"]
-        app.launchArguments += ["--ui-test-unlocked", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
         app.launch()
         app.tabBars.buttons["练唱"].tap()
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Vocal UI Test")).firstMatch.tap()
