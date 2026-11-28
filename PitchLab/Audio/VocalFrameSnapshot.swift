@@ -71,3 +71,97 @@ final class VocalFrameProcessor {
                                   pitchHz: readings.last?.pitchHz, readings: readings, envelope: envelope, closure: closure)
     }
 }
+
+/// One processor per practice tap. Sample history and DSP stay on the serial analysis queue.
+final class PracticeVoiceFrameProcessor {
+    static let hopSize = 1_024
+    static let firstWindow = 2_048
+    static let windowSize = 4_096
+
+    private let sampleRate: Double
+    private let analyzer = VocalAcousticsAnalyzer()
+    private var ring = [Float](repeating: 0, count: PracticeVoiceFrameProcessor.windowSize)
+    private var writeIndex = 0
+    private var sampleCount = 0
+    private var samplesInHop = 0
+    private var previousSampleEnd: Int64?
+    private var lastFrameTime: TimeInterval = -.infinity
+    private var previousFrequency: Double?
+    private var lastVoicedAt: TimeInterval?
+    private var nextClosureAt: TimeInterval = 0
+
+    init(sampleRate: Double) {
+        self.sampleRate = sampleRate
+    }
+
+    func process(_ samples: [Float], bufferEndTime: TimeInterval, sampleTime: Int64?) -> [VocalFrameSnapshot] {
+        if let sampleTime {
+            if let previousSampleEnd, sampleTime != previousSampleEnd {
+                sampleCount = 0
+                samplesInHop = 0
+                previousFrequency = nil
+                lastVoicedAt = nil
+                nextClosureAt = 0
+            }
+            previousSampleEnd = sampleTime + Int64(samples.count)
+        } else {
+            previousSampleEnd = nil
+        }
+
+        var frames: [VocalFrameSnapshot] = []
+        for (index, sample) in samples.enumerated() {
+            ring[writeIndex] = sample
+            writeIndex = (writeIndex + 1) % Self.windowSize
+            sampleCount = min(sampleCount + 1, Self.windowSize)
+            samplesInHop += 1
+            guard samplesInHop == Self.hopSize else { continue }
+            samplesInHop = 0
+            guard sampleCount >= Self.firstWindow else { continue }
+
+            let time = max(lastFrameTime, bufferEndTime - Double(samples.count - index - 1) / sampleRate)
+            lastFrameTime = time
+            frames.append(analyze(at: time))
+        }
+        return frames
+    }
+
+    private func analyze(at time: TimeInterval) -> VocalFrameSnapshot {
+        let start = (writeIndex + Self.windowSize - sampleCount) % Self.windowSize
+        let end = start + sampleCount
+        var window = Array(ring[start..<min(end, Self.windowSize)])
+        if end > Self.windowSize { window.append(contentsOf: ring[..<writeIndex]) }
+        let hop = Array(window.suffix(Self.hopSize))
+        let level = VocalAcousticsAnalyzer.level(hop)
+        let recentPitch = lastVoicedAt.map { time - $0 <= 0.08 } == true ? previousFrequency : nil
+
+        var pitch: Double?
+        if level > -57 {
+            let full = PitchDetector.detectPracticeVoice(samples: window, sampleRate: sampleRate, previousFrequency: recentPitch)
+            if sampleCount > Self.firstWindow && (recentPitch == nil || full == nil) {
+                // A warm window may still contain silence when the singer first comes in.
+                let onset = Array(window.suffix(Self.firstWindow))
+                pitch = PitchDetector.detectPracticeVoice(samples: onset, sampleRate: sampleRate,
+                                                          previousFrequency: recentPitch) ?? full
+            } else {
+                pitch = full
+            }
+            if pitch == nil {
+                pitch = PitchDetector.detectPracticeVoice(samples: hop, sampleRate: sampleRate, previousFrequency: recentPitch)
+            }
+        }
+
+        var closure: ClosureMetrics?
+        if let pitch {
+            previousFrequency = pitch
+            lastVoicedAt = time
+            if sampleCount == VocalAcousticsAnalyzer.frameSize, time >= nextClosureAt {
+                closure = analyzer.closure(samples: window, sampleRate: sampleRate)
+                nextClosureAt = time + 0.075
+            }
+        }
+        let reading = VocalReading(time: time, pitchHz: pitch, rmsDBFS: level)
+        let envelope = VocalEnvelopePoint(time: time, dbFS: level)
+        return VocalFrameSnapshot(samples: hop, sampleRate: sampleRate, time: time, pitchHz: pitch,
+                                  readings: [reading], envelope: [envelope], closure: closure)
+    }
+}

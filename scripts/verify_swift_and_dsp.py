@@ -6,11 +6,14 @@ import cmath
 import math
 import plistlib
 import re
+import shutil
+import subprocess
+from collections import deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_IMPORTS = {
-    "Accelerate", "AVFoundation", "Charts", "Combine", "CoreGraphics",
+    "Accelerate", "AVFoundation", "Charts", "Combine", "CoreGraphics", "Darwin",
     "Foundation", "FoundationXML", "PDFKit", "PhotosUI", "StoreKit",
     "SwiftUI", "UIKit", "UniformTypeIdentifiers", "XCTest", "ZIPFoundation",
     "PitchLab",
@@ -87,16 +90,26 @@ def check_swift(source: str, name: str) -> None:
     assert set(imports) <= ALLOWED_IMPORTS, f"{name}: unexpected imports {set(imports) - ALLOWED_IMPORTS}"
     if name.startswith("PitchLabTests/"):
         assert {"PitchLab", "XCTest"} <= set(imports), f"{name}: test imports"
+    elif name.startswith("PitchLabUITests/"):
+        assert "XCTest" in imports and "PitchLab" not in imports, f"{name}: UI test imports"
     else:
         assert not {"PitchLab", "XCTest"} & set(imports), f"{name}: test dependency in app"
 
 
 def verify_project() -> None:
-    files = sorted((ROOT / "PitchLab").rglob("*.swift")) + sorted((ROOT / "PitchLabTests").rglob("*.swift"))
+    files = [path for target in ("PitchLab", "PitchLabTests", "PitchLabUITests")
+             for path in sorted((ROOT / target).rglob("*.swift"))]
     assert files, "no Swift sources"
     for path in files:
         check_swift(path.read_text(encoding="utf-8-sig"), path.relative_to(ROOT).as_posix())
     print(f"PASS Swift lexical delimiters, strings and imports ({len(files)} files)")
+    if swiftc := shutil.which("swiftc"):
+        for target in ("PitchLab", "PitchLabTests", "PitchLabUITests"):
+            sources = [str(path.relative_to(ROOT)) for path in files if path.relative_to(ROOT).parts[0] == target]
+            subprocess.run([swiftc, "-frontend", "-parse", *sources], cwd=ROOT, check=True)
+        print("PASS Swift compiler syntax parse")
+    else:
+        print("SKIP Swift compiler parse (swiftc unavailable)")
 
     project = (ROOT / "project.yml").read_text(encoding="utf-8")
     workflow = (ROOT / ".github/workflows/ios.yml").read_text(encoding="utf-8")
@@ -344,6 +357,185 @@ def verify_dsp() -> None:
         print(f"PASS {kind:14} rate={measured:.2f} Hz extent={extent:.2f} cents regularity={regularity:.1f}")
 
 
+def practice_pitch(samples: list[float], rate: float, previous: float | None = None) -> tuple[float | None, float]:
+    data = samples[-4096:]
+    count = len(data)
+    if count < 1024:
+        return None, 0
+    mean = sum(data) / count
+    data = [value - mean for value in data]
+    energy = [0.0]
+    for value in data:
+        energy.append(energy[-1] + value * value)
+    if energy[-1] / count <= 0.000004:
+        return None, 0
+    first, last = max(2, int(rate / 1000)), min(count // 2, int(rate / 80))
+    half_width = max(1, int(rate / 12_000))
+    raw = [0.0] * (last + 2 + half_width)
+    for lag in range(first - 1 - half_width, last + 2 + half_width):
+        dot = sum(left * right for left, right in zip(data, data[lag:]))
+        raw[lag] = dot / math.sqrt(max(1e-12, energy[count - lag] * (energy[-1] - energy[lag])))
+    correlations = [0.0] * (last + 2)
+    for lag in range(first - 1, last + 2):
+        neighbors = raw[lag - half_width:lag + half_width + 1]
+        correlations[lag] = sum(neighbors) / len(neighbors)
+    peaks = [lag for lag in range(first, last + 1)
+             if correlations[lag - 1] < correlations[lag] >= correlations[lag + 1]]
+    best = max((correlations[lag] for lag in peaks), default=0)
+    floor = 0.72 if count >= 2048 else 0.76
+    def frequency(lag: int) -> float:
+        a, b, c = correlations[lag - 1:lag + 2]
+        curvature = a - 2 * b + c
+        offset = 0.5 * (a - c) / curvature if abs(curvature) > 1e-6 else 0
+        return rate / (lag + offset)
+
+    first_peak = next((lag for lag in peaks if correlations[lag] > floor and correlations[lag] >= 0.92 * best), None)
+    if previous:
+        for lag in peaks:
+            if correlations[lag] <= 0.70 or correlations[lag] < 0.90 * best:
+                continue
+            if first_peak is not None and lag > 1.8 * first_peak and correlations[lag] <= correlations[first_peak] + 0.008:
+                continue
+            if abs(1200 * math.log2(frequency(lag) / previous)) <= 150:
+                return frequency(lag), best
+    return (frequency(first_peak) if first_peak is not None else None), best
+
+
+def soft_voice(rate: float, noise_level: float) -> list[float]:
+    seed = 21
+    samples = []
+    for index in range(4096):
+        phase = 2 * math.pi * 220 * index / rate
+        seed = (1_664_525 * seed + 1_013_904_223) & 0xFFFFFFFF
+        noise = 2 * seed / 0xFFFFFFFF - 1
+        samples.append(0.0034 * (math.sin(phase) + 0.22 * math.sin(2 * phase) + noise_level * noise))
+    return samples
+
+
+def verify_practice() -> None:
+    detector = (ROOT / "PitchLab/Audio/PitchDetector.swift").read_text(encoding="utf-8")
+    assert "static func detectPracticeVoice(" in detector, "practice onset detector missing"
+    for rule in ("energy > 0.000_01", "peak > 0.87", "0.000_004", "0.72 : 0.76", "sampleRate / 12_000",
+                 "0.92 * best", "0.90 * best", "1_200 * log2", "<= 150", "0.008"):
+        assert rule in detector, f"pitch reference rule changed: {rule}"
+    for rate in (44_100, 48_000):
+        onset = soft_voice(rate, 0.67)
+        for count in (1024, 2048, 4096):
+            hz, correlation = practice_pitch(onset[:count], rate)
+            assert hz is not None and abs(hz - 220) < 4 and 0.77 < correlation < 0.80, (rate, count, hz, correlation)
+            assert practice_pitch([0.0] * count, rate)[0] is None
+        marginal = soft_voice(rate, 0.74)
+        assert practice_pitch(marginal[:1024], rate)[0] is None
+        extended, _ = practice_pitch(marginal[:1024], rate, previous=220)
+        assert extended is not None and abs(extended - 220) < 4
+        hz, correlation = practice_pitch(marginal[:2048], rate)
+        assert hz is not None and abs(hz - 220) < 4 and 0.72 < correlation < 0.76
+        phases = [2 * math.pi * 220 * index / rate for index in range(4096)]
+        for fundamental, expected, previous in ((0.22, 220, None), (0.12, 440, None),
+                                                (0.12, 220, 220), (0.0, 440, 220)):
+            source = [fundamental * math.sin(p) + math.sin(2 * p) for p in phases]
+            hz, _ = practice_pitch(source, rate, previous)
+            assert hz is not None and abs(hz - expected) < 4, (rate, fundamental, previous, hz)
+    print("PASS practice soft onsets, short-window threshold, octave selection, continuity and silence at 44.1 and 48 kHz")
+
+
+def verify_capture_and_cue() -> None:
+    capture = (ROOT / "PitchLab/Audio/MicrophonePitchService.swift").read_text(encoding="utf-8")
+    frames = (ROOT / "PitchLab/Audio/VocalFrameSnapshot.swift").read_text(encoding="utf-8")
+    player = (ROOT / "PitchLab/Audio/TonePlayer.swift").read_text(encoding="utf-8")
+    renderer = (ROOT / "PitchLab/Audio/ToneSequenceRenderer.swift").read_text(encoding="utf-8")
+    for contract in ("hopSize = 1_024", "firstWindow = 2_048", "windowSize = 4_096", "detectPracticeVoice"):
+        assert contract in frames, f"practice frame rule changed: {contract}"
+    for contract in ("bufferSize: AVAudioFrameCount(PracticeVoiceFrameProcessor.hopSize)", "isPrewarmed",
+                     "systemUptime", "consumePreRollFrames(maxAge:", "- 0.24"):
+        assert contract in capture, f"capture contract changed: {contract}"
+    assert "engine.stop()" not in player.split("func stopPhrase()", 1)[1].split("\n    }", 1)[0]
+    assert "allowBluetoothHFP" in player and "session.category == .playAndRecord" in player
+
+    rate = 48_000
+    ring = deque(maxlen=4096)
+    windows = []
+    for index in range(6144):
+        ring.append(index)
+        if (index + 1) % 1024 == 0 and len(ring) >= 2048:
+            windows.append((ring[0], ring[-1], len(ring)))
+    assert windows == [(0, 2047, 2048), (0, 3071, 3072), (0, 4095, 4096),
+                       (1024, 5119, 4096), (2048, 6143, 4096)]
+    hum = [0.0034 * math.sin(2 * math.pi * 220 * i / rate) for i in range(1024)]
+    assert practice_pitch([0] * 3072 + hum, rate)[0] is None
+    assert abs((practice_pitch(hum, rate)[0] or 0) - 220) < 4
+    print("PASS 1,024-frame hops, 2,048-frame start, sliding history and soft onset after warm silence")
+
+    for envelope in ("duration: Double = 0.32", "min(0.012, duration / 4)", "exp(-5 * releasePosition)",
+                     "sin(2 * phase)", "sin(3 * phase)"):
+        assert envelope in renderer, f"cue envelope changed: {envelope}"
+    duration, rate = 0.32, 44_100
+    for midi in (48, 60):
+        hz = 440 * 2 ** ((midi - 69) / 12)
+        samples = []
+        for i in range(round(duration * rate)):
+            time = i / rate
+            phase = 2 * math.pi * hz * time
+            release = max(0, (time - (duration - 0.085)) / 0.085)
+            tail = max(0, (math.exp(-5 * release) - math.exp(-5)) / (1 - math.exp(-5)))
+            envelope = min(1, time / 0.012) * math.exp(-2 * time) * tail
+            tone = math.sin(phase) + 0.25 * math.exp(-3 * time) * math.sin(2 * phase)
+            tone += 0.10 * math.exp(-7 * time) * math.sin(3 * phase)
+            samples.append(0.72 * envelope * tone)
+        assert samples[0] == 0 and abs(samples[-1]) < 0.0001
+        assert len(samples) == 14_112 and 0.5 < max(map(abs, samples)) < 1
+        middle = samples[rate // 100 * 4:rate // 5]
+        amplitudes = [abs(sum(value * cmath.exp(-2j * math.pi * harmonic * hz * i / rate)
+                              for i, value in enumerate(middle))) for harmonic in (1, 2, 3)]
+        assert amplitudes[0] > amplitudes[1] > amplitudes[2] > 0.025 * amplitudes[0]
+    print("PASS C3/C4 cue duration, attack, release, headroom and audible upper harmonics")
+
+
+def verify_placement_and_flow() -> None:
+    practice = ROOT / "PitchLab/Features/Practice"
+    coach = (practice / "VocalPlacementCoach.swift").read_text(encoding="utf-8")
+    view = (practice / "VocalPracticeView.swift").read_text(encoding="utf-8")
+    model = (practice / "PhrasePracticeViewModel.swift").read_text(encoding="utf-8")
+    session = (practice / "SelfPacedPracticeSession.swift").read_text(encoding="utf-8")
+    for rule in ("span >= 8", "position < 0.35", "position < 0.68", "position <= 0.85",
+                 "..<57", "57...63", "64...68", "leap >= 5", "leap <= -5", "abs(cents) <= 28", "abs(cents) <= 50"):
+        assert rule in coach, f"placement rule changed: {rule}"
+
+    def zone(midi: int, low: int = 0, high: int = 0) -> int:
+        if high - low < 8:
+            return sum(midi >= split for split in (57, 64, 69))
+        position = (midi - low) / (high - low)
+        return sum((position >= 0.35, position >= 0.68, position > 0.85))
+
+    assert [zone(midi) for midi in (56, 57, 63, 64, 68, 69)] == [0, 1, 1, 2, 2, 3]
+    assert [zone(midi, 48, 68) for midi in (54, 55, 61, 62, 65, 66)] == [0, 1, 1, 2, 2, 3]
+    assert zone(64, 62, 69) == 2
+    assert "stablePitchDuration = 0.25" in session and "maxMicroDropout: TimeInterval = 0.08" in session
+    assert "self.stablePitchSince = stablePitchSince + gap" in session and "var holdProgress: Double" in session
+    assert math.isclose((1.15 - 1.0) / 0.25, 0.6) and 1.21 <= 1.15 + 0.08 < 1.26
+    assert 1.26 - (1.0 + (1.21 - 1.15)) < 0.25 <= 1.32 - (1.0 + (1.21 - 1.15))
+    for rule in ("consumePreRollFrames(maxAge: 0.22)", "guardSpeakerAudio(for: 0.38)", "now >= echoGuardUntil",
+                 "frame.time >= echoGuardUntil", "microphone.framePublisher.sink", "microphone.pitchPublisher.sink"):
+        assert rule in model, f"practice timing contract changed: {rule}"
+    frame_handler = model.split("private func receiveFrame(", 1)[1].split("private func receivePitch(", 1)[0]
+    assert "session.observe(" not in frame_handler
+
+    cue_keys = {"导音提示", "自动进音", "听本音", "稳定音准", "与目标音的偏差", "发声位置导航", "先听导音，结束后轻轻起唱"}
+    coach_keys = set(re.findall(r'String\(localized: "([^"]+)"\)', coach))
+    for locale in ("en", "zh-Hans"):
+        strings = (ROOT / "PitchLab" / f"{locale}.lproj/Localizable.strings").read_text(encoding="utf-8")
+        for key in cue_keys | coach_keys:
+            assert len(re.findall(rf'^"{re.escape(key)}" = ".+";$', strings, re.M)) == 1, (locale, key)
+    assert "for index in indices" in view and "else if readings.isEmpty" not in view
+    assert re.search(r'Text\(targetName\)[^\n]+\n\s+\.accessibilityIdentifier\("practice-target-note"\)', view)
+    assert '"self-paced-mode-picker"' in view and '"self-paced-note-strip"' in view
+    assert re.search(r'if practiceMode == \.noteByNote \{\s*Button\(String\(localized: "下一个音"\)', view)
+    print("PASS register boundaries, micro-dropout timing, pre-roll and echo guard wiring, localization and UI contracts")
+
+
 if __name__ == "__main__":
     verify_project()
     verify_dsp()
+    verify_practice()
+    verify_capture_and_cue()
+    verify_placement_and_flow()

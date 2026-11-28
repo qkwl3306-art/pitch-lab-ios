@@ -33,6 +33,8 @@ struct SelfPacedPracticeSession {
     private(set) var skippedNoteIndices: Set<Int> = []
 
     private var stablePitchSince: TimeInterval?
+    private var lastAccurateSampleAt: TimeInterval?
+    private var hasMicroDropout = false
     private var lastObservationAt: TimeInterval?
     private var currentNotePassed = false
     private var lastPassedTargetMIDI: Int?
@@ -42,6 +44,7 @@ struct SelfPacedPracticeSession {
 
     private let accuracyToleranceCents = 50.0
     private let stablePitchDuration = 0.25
+    private let maxMicroDropout: TimeInterval = 0.08
 
     init(noteRange: Range<Int>, mode: SelfPacedPracticeMode,
          passed: Set<Int> = [], skipped: Set<Int> = []) {
@@ -55,6 +58,12 @@ struct SelfPacedPracticeSession {
 
     var isComplete: Bool { currentNoteIndex == nil }
 
+    var holdProgress: Double {
+        if currentNotePassed { return 1 }
+        guard let stablePitchSince, let lastAccurateSampleAt else { return 0 }
+        return min(1, max(0, (lastAccurateSampleAt - stablePitchSince) / stablePitchDuration))
+    }
+
     var unresolvedNoteIndices: Set<Int> {
         Set(noteRange).subtracting(passedNoteIndices)
     }
@@ -63,7 +72,7 @@ struct SelfPacedPracticeSession {
         guard let currentNoteIndex, time.isFinite else { return emptyUpdate }
 
         if let lastObservationAt, time < lastObservationAt {
-            stablePitchSince = nil
+            resetHold()
         }
         lastObservationAt = time
 
@@ -76,7 +85,11 @@ struct SelfPacedPracticeSession {
         }
 
         guard let cents, abs(cents) <= accuracyToleranceCents else {
-            stablePitchSince = nil
+            if stablePitchSince != nil, let lastAccurateSampleAt, time <= lastAccurateSampleAt + maxMicroDropout {
+                hasMicroDropout = true
+            } else {
+                resetHold()
+            }
             observedPitchBreakSinceLastPass = true
             return SelfPacedPitchUpdate(cents: cents, didPass: false,
                                         didExpandStage: false, didCompletePhrase: false)
@@ -88,12 +101,22 @@ struct SelfPacedPracticeSession {
         }
 
         if targetMIDI == lastPassedTargetMIDI, !observedPitchBreakSinceLastPass {
-            stablePitchSince = nil
+            resetHold()
             return SelfPacedPitchUpdate(cents: cents, didPass: false,
                                         didExpandStage: false, didCompletePhrase: false)
         }
 
+        if hasMicroDropout, let lastAccurateSampleAt, let stablePitchSince {
+            let gap = time - lastAccurateSampleAt
+            if time <= lastAccurateSampleAt + maxMicroDropout {
+                self.stablePitchSince = stablePitchSince + gap
+            } else {
+                resetHold()
+            }
+        }
+        hasMicroDropout = false
         if stablePitchSince == nil { stablePitchSince = time }
+        lastAccurateSampleAt = time
         guard let stablePitchSince, time - stablePitchSince >= stablePitchDuration else {
             return SelfPacedPitchUpdate(cents: cents, didPass: false,
                                         didExpandStage: false, didCompletePhrase: false)
@@ -104,7 +127,7 @@ struct SelfPacedPracticeSession {
         skippedNoteIndices.remove(currentNoteIndex)
         lastPassedTargetMIDI = targetMIDI
         observedPitchBreakSinceLastPass = false
-        self.stablePitchSince = nil
+        resetHold()
 
         if isRetrying {
             attemptedRetryIndices.insert(currentNoteIndex)
@@ -203,7 +226,6 @@ struct SelfPacedPracticeSession {
     }
 
     private mutating func moveToNextAfterManualAdvance(from index: Int) {
-        stablePitchSince = nil
         if isRetrying {
             attemptedRetryIndices.insert(index)
             moveTarget(to: nextRetryIndex)
@@ -228,9 +250,20 @@ struct SelfPacedPracticeSession {
 
     private mutating func moveTarget(to index: Int?) {
         currentNoteIndex = index
-        stablePitchSince = nil
+        resetHold()
         lastObservationAt = nil
         currentNotePassed = index.map(passedNoteIndices.contains) ?? false
+    }
+
+    mutating func resetHold() {
+        stablePitchSince = nil
+        lastAccurateSampleAt = nil
+        hasMicroDropout = false
+    }
+
+    mutating func markPitchBreak() {
+        resetHold()
+        observedPitchBreakSinceLastPass = true
     }
 
     private var nextRetryIndex: Int? {

@@ -209,6 +209,34 @@ final class SelfPacedPracticeSessionTests: XCTestCase {
         XCTAssertEqual(session.unresolvedNoteIndices, [0, 2])
     }
 
+    func testShortConsonantGapPreservesHoldWithoutCreditingTheGap() {
+        var session = SelfPacedPracticeSession(noteRange: 0..<2, mode: .noteByNote)
+        let hz = NoteMath.frequency(midi: 60)
+        _ = session.observe(frequency: hz, targetMIDI: 60, at: 1)
+        _ = session.observe(frequency: hz, targetMIDI: 60, at: 1.15)
+        XCTAssertEqual(session.holdProgress, 0.6, accuracy: 0.001)
+        _ = session.observe(frequency: nil, targetMIDI: 60, at: 1.18)
+        XCTAssertEqual(session.holdProgress, 0.6, accuracy: 0.001)
+        _ = session.observe(frequency: hz, targetMIDI: 60, at: 1.21)
+        XCTAssertFalse(session.observe(frequency: hz, targetMIDI: 60, at: 1.26).didPass)
+        XCTAssertTrue(session.observe(frequency: hz, targetMIDI: 60, at: 1.32).didPass)
+        XCTAssertEqual(session.holdProgress, 1)
+        session.advance()
+        XCTAssertEqual(session.holdProgress, 0)
+    }
+
+    func testLongerConsonantGapResetsHoldEvenBetweenSparseObservations() {
+        var session = SelfPacedPracticeSession(noteRange: 0..<2, mode: .wholePhrase)
+        let hz = NoteMath.frequency(midi: 60)
+        _ = session.observe(frequency: hz, targetMIDI: 60, at: 1)
+        _ = session.observe(frequency: hz, targetMIDI: 60, at: 1.15)
+        _ = session.observe(frequency: nil, targetMIDI: 60, at: 1.18)
+        XCTAssertFalse(session.observe(frequency: hz, targetMIDI: 60, at: 1.26).didPass)
+        XCTAssertEqual(session.holdProgress, 0)
+        XCTAssertFalse(session.observe(frequency: hz, targetMIDI: 60, at: 1.49).didPass)
+        XCTAssertTrue(session.observe(frequency: hz, targetMIDI: 60, at: 1.52).didPass)
+    }
+
     @discardableResult
     private func confirm(_ session: inout SelfPacedPracticeSession, midi: Int, at start: TimeInterval) -> SelfPacedPitchUpdate {
         let frequency = NoteMath.frequency(midi: midi)

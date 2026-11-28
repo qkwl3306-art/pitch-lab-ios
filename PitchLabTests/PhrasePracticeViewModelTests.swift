@@ -148,6 +148,188 @@ final class PhrasePracticeViewModelTests: XCTestCase {
         model.stop()
     }
 
+    @MainActor
+    func testNoteByNoteAutoAdvanceCanBeDisabled() {
+        for enabled in [true, false] {
+            let capture = TestPitchCapture()
+            var time = 100.0
+            let model = PhrasePracticeViewModel(microphone: capture, now: { time })
+            model.autoAdvanceNoteByNote = enabled
+            model.begin(score: score, phrase: phrase, transposition: 0, mode: .noteByNote)
+            capture.pitch.send(NoteMath.frequency(midi: 60))
+            time += 0.26
+            capture.pitch.send(NoteMath.frequency(midi: 60))
+            XCTAssertEqual(model.passedNoteIndices, [0])
+            XCTAssertEqual(model.targetNoteIndex, enabled ? 1 : 0)
+            XCTAssertEqual(model.placementAnchor?.targetNoteName, enabled ? "D4" : "C4")
+            model.stop()
+        }
+    }
+
+    @MainActor
+    func testBeginAndRestartCreditPreRollTowardTheFirstNote() {
+        let capture = FramePitchCapture()
+        var time = 100.0
+        let model = PhrasePracticeViewModel(microphone: capture, now: { time })
+        let hz = NoteMath.frequency(midi: 60)
+        for restarting in [false, true] {
+            capture.preRoll = [frame(time - 0.21, hz), frame(time - 0.01, hz)]
+            if restarting {
+                model.restart()
+            } else {
+                model.begin(score: score, phrase: phrase, transposition: 0, mode: .wholePhrase)
+            }
+            XCTAssertEqual(model.targetNoteIndex, 0)
+            XCTAssertEqual(model.holdProgress, 0.8, accuracy: 0.001)
+            time += 0.045
+            capture.pitch.send(hz)
+            XCTAssertEqual(model.targetNoteIndex, 1)
+            time += 1
+        }
+        XCTAssertEqual(capture.preRollRequests, [0.22, 0.22])
+        XCTAssertEqual(capture.startCount, 1)
+        model.stop()
+    }
+
+    @MainActor
+    func testCueGuardRejectsSpeakerFramesAndResumesScoringAfterPlayback() {
+        let capture = FramePitchCapture()
+        let hz = NoteMath.frequency(midi: 60)
+        var time = 100.0
+        var cues: [Int] = []
+        let model = PhrasePracticeViewModel(microphone: capture, now: { time },
+                                           onPlayCue: { cues.append($0) })
+        model.begin(score: score, phrase: phrase, transposition: 0, mode: .wholePhrase)
+        model.playCurrentTargetCue()
+        XCTAssertEqual(cues, [60])
+        time = 100.05
+        capture.pitch.send(hz)
+        time = 100.35
+        capture.frames.send(frame(time, hz, closure: VocalPlacementCoachTests.metrics(.pressed)))
+        capture.pitch.send(hz)
+        XCTAssertEqual(model.holdProgress, 0)
+        XCTAssertNil(model.liveClosureState)
+        XCTAssertNil(model.currentHz)
+        time = 100.39
+        capture.pitch.send(hz)
+        time = 100.65
+        capture.pitch.send(hz)
+        XCTAssertEqual(model.targetNoteIndex, 1)
+        model.stop()
+    }
+
+    @MainActor
+    func testEarlySingingTakesPriorityOverAutomaticFirstCue() {
+        let capture = FramePitchCapture()
+        var cues: [Int] = []
+        let model = PhrasePracticeViewModel(microphone: capture, now: { 100 },
+                                           onPlayCue: { cues.append($0) })
+        model.autoPlayCue = true
+        capture.preRoll = [frame(99.95, NoteMath.frequency(midi: 60))]
+        model.begin(score: score, phrase: phrase, transposition: 0, mode: .noteByNote)
+        XCTAssertTrue(cues.isEmpty)
+        XCTAssertEqual(model.currentHz, NoteMath.frequency(midi: 60))
+        model.skipCurrent()
+        XCTAssertEqual(cues, [62])
+        model.stop()
+    }
+
+    @MainActor
+    func testAutomaticCueSeparatesTwoIdenticalNotesWithoutScoringCueAudio() {
+        let capture = TestPitchCapture()
+        let hz = NoteMath.frequency(midi: 60)
+        var time = 100.0
+        var cues: [Int] = []
+        let model = PhrasePracticeViewModel(microphone: capture, now: { time }, onPlayCue: { cues.append($0) })
+        let melody = VocalScore(notes: [
+            VocalNote(onset: 0, duration: 1, midi: 60, lyric: nil),
+            VocalNote(onset: 1, duration: 1, midi: 60, lyric: nil)
+        ], title: "Repeat")
+        model.begin(score: melody, phrase: phrase, transposition: 0, mode: .noteByNote)
+        model.autoPlayCue = true
+        capture.pitch.send(hz)
+        time = 100.26
+        capture.pitch.send(hz)
+        XCTAssertEqual(model.targetNoteIndex, 1)
+        XCTAssertEqual(cues, [60])
+        time = 100.60
+        capture.pitch.send(hz)
+        XCTAssertEqual(model.holdProgress, 0)
+        time = 100.65
+        capture.pitch.send(hz)
+        time = 100.91
+        capture.pitch.send(hz)
+        XCTAssertTrue(model.feedback?.passed == true)
+        model.stop()
+    }
+
+    @MainActor
+    func testRestartRejectsPreRollCapturedDuringThePreviousCue() {
+        let capture = FramePitchCapture()
+        let hz = NoteMath.frequency(midi: 60)
+        var time = 100.0
+        let model = PhrasePracticeViewModel(microphone: capture, now: { time }, onPlayCue: { _ in })
+        model.begin(score: score, phrase: phrase, transposition: 0, mode: .noteByNote)
+        model.playCurrentTargetCue()
+        time = 100.43
+        capture.preRoll = [frame(100.22, hz), frame(100.35, hz)]
+        model.restart()
+        XCTAssertEqual(model.holdProgress, 0)
+        XCTAssertNil(model.currentHz)
+        capture.pitch.send(hz)
+        time = 100.50
+        capture.pitch.send(hz)
+        XCTAssertEqual(model.targetNoteIndex, 0)
+        model.stop()
+    }
+
+    @MainActor
+    func testPlacementUpdatesWithLyricsTargetRangeAndAcousticFrames() {
+        let capture = FramePitchCapture()
+        var time = 100.0
+        let model = PhrasePracticeViewModel(microphone: capture, now: { time })
+        let melody = VocalScore(notes: [
+            VocalNote(onset: 0, duration: 1, midi: 60, lyric: "你"),
+            VocalNote(onset: 1, duration: 1, midi: 67, lyric: "好")
+        ], title: "Test")
+        model.vocalRange = VocalRange(low: 48, high: 64)
+        model.begin(score: melody, phrase: phrase, transposition: 0, mode: .noteByNote)
+        XCTAssertEqual(model.targetLyric, "你")
+        XCTAssertEqual(model.placementAnchor?.zone, .passaggio)
+        let hz = NoteMath.frequency(midi: 60)
+        capture.frames.send(frame(time, hz, closure: VocalPlacementCoachTests.metrics(.pressed)))
+        XCTAssertEqual(model.liveClosureState, .pressed)
+        XCTAssertEqual(model.holdProgress, 0)
+        capture.pitch.send(hz)
+        XCTAssertEqual(model.livePlacementFeedback?.severity, .adjust)
+        time += 0.26
+        capture.pitch.send(hz)
+        XCTAssertEqual(model.targetLyric, "好")
+        XCTAssertEqual(model.placementAnchor?.zone, .headMix)
+        XCTAssertNotNil(model.placementAnchor?.intervalJumpTip)
+        XCTAssertNil(model.liveClosureState)
+        model.stop()
+    }
+
+    @MainActor
+    func testIdlePreviewKeepsCaptureWarm() {
+        let capture = FramePitchCapture()
+        let model = PhrasePracticeViewModel(microphone: capture)
+        model.prewarmCapture()
+        model.preview(score: score, phrase: phrase, transposition: 0)
+        XCTAssertEqual(capture.prewarmCount, 1)
+        XCTAssertEqual(capture.startCount, 0)
+        XCTAssertEqual(capture.stopCount, 0)
+        XCTAssertEqual(model.phase, .idle)
+        XCTAssertNil(model.targetName)
+        model.stop()
+    }
+
+    private func frame(_ time: TimeInterval, _ pitch: Double?, closure: ClosureMetrics? = nil) -> VocalFrameSnapshot {
+        VocalFrameSnapshot(samples: [], sampleRate: 48_000, time: time, pitchHz: pitch,
+                           readings: [], envelope: [], closure: closure)
+    }
+
     private var testScore: VocalScore {
         VocalScore(notes: [60, 62].enumerated().map {
             VocalNote(onset: Double($0.offset), duration: 1, midi: $0.element, lyric: nil)
@@ -155,6 +337,30 @@ final class PhrasePracticeViewModelTests: XCTestCase {
     }
     private var phrase: VocalPhrase {
         VocalPhrase(id: 0, noteRange: 0..<2, start: 0, end: 2, text: "Test")
+    }
+}
+
+@MainActor
+private final class FramePitchCapture: PracticePitchCapture {
+    private let base = TestPitchCapture()
+    let frames = PassthroughSubject<VocalFrameSnapshot?, Never>()
+    var preRoll: [VocalFrameSnapshot] = []
+    private(set) var preRollRequests: [TimeInterval] = []
+    private(set) var prewarmCount = 0
+    var startCount: Int { base.startCount }
+    var stopCount: Int { base.stopCount }
+    var pitch: PassthroughSubject<Double?, Never> { base.pitch }
+    var status: MicrophonePitchService.Status { base.status }
+    var statusPublisher: AnyPublisher<MicrophonePitchService.Status, Never> { base.statusPublisher }
+    var pitchPublisher: AnyPublisher<Double?, Never> { base.pitchPublisher }
+    var framePublisher: AnyPublisher<VocalFrameSnapshot?, Never> { frames.eraseToAnyPublisher() }
+    func start(mode: AVAudioSession.Mode?) { base.start(mode: mode) }
+    func stop() { base.stop() }
+    func prewarm(mode: AVAudioSession.Mode?) { prewarmCount += 1 }
+    func consumePreRollFrames(maxAge: TimeInterval) -> [VocalFrameSnapshot] {
+        preRollRequests.append(maxAge)
+        defer { preRoll = [] }
+        return preRoll
     }
 }
 

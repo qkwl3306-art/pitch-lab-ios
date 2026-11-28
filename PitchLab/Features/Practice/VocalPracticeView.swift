@@ -11,6 +11,7 @@ private struct SavedPhraseProgress: Codable {
 
 struct VocalPracticeView: View {
     @EnvironmentObject private var access: PracticeAccessStore
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var store: ScoreStore
     let score: StoredScore
     @StateObject private var model = PhrasePracticeViewModel()
@@ -44,14 +45,20 @@ struct VocalPracticeView: View {
                 .font(.headline)
             if let melody, let phrase {
                 phraseControls(melody: melody, phrase: phrase)
+                practiceControls(melody: melody, phrase: phrase)
+                    .disabled(!access.access.allowsPractice)
                 PitchLane(score: melody, phrase: phrase, shift: shift, readings: model.readings,
-                          targetNoteIndex: model.targetNoteIndex,
-                          feedback: model.feedback ?? lastFeedback[selectedPhrase])
+                          targetNoteIndex: model.targetNoteIndex, targetCents: model.tuningCents,
+                          holdProgress: model.holdProgress, passedNotes: model.passedNoteIndices,
+                          skippedNotes: model.skippedNoteIndices,
+                          feedback: model.feedback ?? (model.phase == .idle ? lastFeedback[selectedPhrase] : nil))
                     .frame(height: 170)
                     .padding(12)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
-                practiceControls(melody: melody, phrase: phrase)
-                    .disabled(!access.access.allowsPractice)
+                if let anchor = model.placementAnchor {
+                    VocalPlacementPanel(anchor: anchor, live: model.livePlacementFeedback,
+                                        isPlayingReference: model.isPlayingReference)
+                }
                 if !access.access.allowsPractice { PracticeAccessPanel() }
                 if let feedback = model.feedback ?? (model.phase == .idle ? lastFeedback[selectedPhrase] : nil) { results(feedback) }
             } else {
@@ -125,12 +132,29 @@ struct VocalPracticeView: View {
             if feedback.passed { passed.insert(selectedPhrase) }
             saveProgress()
         }
-        .onAppear { loadProgress() }
+        .onAppear {
+            loadProgress()
+            prewarmIfAllowed()
+        }
+        .onChange(of: range, initial: true) { _, range in model.vocalRange = range }
+        .onChange(of: selectedPhrase) { _, _ in prewarmIfAllowed() }
+        .onChange(of: showRange) { _, showing in
+            if !showing { prewarmIfAllowed() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { prewarmIfAllowed() }
+            if phase == .background, model.phase == .idle { model.stop() }
+        }
         .onChange(of: practiceMode) { _, mode in model.changeMode(mode) }
         .onDisappear { model.stop() }
         .onChange(of: access.access.allowsPractice) { _, allowed in
-            if !allowed { model.stop(); showRange = false }
+            if allowed { prewarmIfAllowed() }
+            else { model.stop(); showRange = false }
         }
+    }
+
+    private func prewarmIfAllowed() {
+        if access.access.allowsPractice, !showRange, melody != nil, phrase != nil { model.prewarmCapture() }
     }
 
     private var lyricControls: some View {
@@ -261,7 +285,7 @@ struct VocalPracticeView: View {
                 HStack {
                     ForEach(phrases.indices, id: \.self) { index in
                         Button("\(index + 1)\(passed.contains(index) ? " ✓" : "")") {
-                            model.stop()
+                            model.resetForPhraseChange()
                             selectedPhrase = index
                         }
                         .buttonStyle(.bordered)
@@ -270,8 +294,8 @@ struct VocalPracticeView: View {
                 }
             }
             HStack {
-                Button(String(localized: "上句")) { model.stop(); selectedPhrase -= 1 }.disabled(selectedPhrase == 0)
-                Button(String(localized: "下句")) { model.stop(); selectedPhrase += 1 }.disabled(selectedPhrase >= phrases.count - 1)
+                Button(String(localized: "上句")) { model.resetForPhraseChange(); selectedPhrase -= 1 }.disabled(selectedPhrase == 0)
+                Button(String(localized: "下句")) { model.resetForPhraseChange(); selectedPhrase += 1 }.disabled(selectedPhrase >= phrases.count - 1)
             }
             .buttonStyle(.bordered)
             if selectedPhrase < phrases.count - 1 {
@@ -322,6 +346,7 @@ struct VocalPracticeView: View {
             }
             HStack {
                 Button(String(localized: "听示范"), systemImage: "play.fill") {
+                    prewarmIfAllowed()
                     model.preview(score: melody, phrase: phrase, transposition: shift)
                 }
                 if model.phase == .idle || model.phase == .finished {
@@ -342,6 +367,12 @@ struct VocalPracticeView: View {
                 Button(String(localized: "停止")) { model.stop() }
             }
             .buttonStyle(.bordered)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { cueOptions }
+                VStack(alignment: .leading, spacing: 8) { cueOptions }
+            }
+            .font(.caption)
+            .controlSize(.small)
             if model.microphoneStatus == .denied {
                 Text(String(localized: "请到系统设置中开启麦克风权限。"))
                     .foregroundStyle(.orange)
@@ -353,6 +384,20 @@ struct VocalPracticeView: View {
         }
         .padding(16)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    @ViewBuilder
+    private var cueOptions: some View {
+        Toggle(String(localized: "导音提示"), isOn: $model.autoPlayCue)
+        if practiceMode == .noteByNote {
+            Toggle(String(localized: "自动进音"), isOn: $model.autoAdvanceNoteByNote)
+        }
+        if model.targetNoteIndex != nil {
+            Button(String(localized: "听本音"), systemImage: "speaker.wave.2") {
+                model.playCurrentTargetCue()
+            }
+            .buttonStyle(.bordered)
+        }
     }
 
     private func results(_ feedback: PhraseFeedback) -> some View {
@@ -394,7 +439,7 @@ struct VocalPracticeView: View {
 
     private func changeShift(to value: Int) {
         guard (-12...12).contains(value), shift != value else { return }
-        model.stop()
+        model.resetForPhraseChange()
         shift = value
         attempts = [:]
         passed = []
@@ -405,7 +450,7 @@ struct VocalPracticeView: View {
     private func moveBoundary(by delta: Int, melody: VocalScore) {
         guard let changed = PhraseBuilder.moveBoundary(after: selectedPhrase, by: delta, in: phrases, score: melody) else { return }
         do {
-            model.stop()
+            model.resetForPhraseChange()
             try store.updatePhrases(changed, for: current)
             attempts = [:]
             passed = []
@@ -440,12 +485,32 @@ private struct PitchLane: View {
     let shift: Int
     let readings: [TimedPitchReading]
     let targetNoteIndex: Int?
+    let targetCents: Double?
+    let holdProgress: Double
+    let passedNotes: Set<Int>
+    let skippedNotes: Set<Int>
     let feedback: PhraseFeedback?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                melodyCanvas
+                if targetNoteIndex != nil { TuningNeedle(cents: targetCents) }
+            }
+            if targetNoteIndex != nil {
+                ProgressView(value: holdProgress) {
+                    Text(String(localized: "稳定音准")).font(.caption2)
+                }
+                .tint(holdProgress == 1 ? .green : .accentColor)
+            }
+        }
+    }
+
+    private var melodyCanvas: some View {
         Canvas { context, size in
-            let notes = phrase.noteRange.compactMap { score.notes.indices.contains($0) ? score.notes[$0] : nil }
-            guard let minimum = notes.map(\.midi).min(), let maximum = notes.map(\.midi).max() else { return }
+            let indices = phrase.noteRange.filter(score.notes.indices.contains)
+            let pitches = indices.map { score.notes[$0].midi }
+            guard let minimum = pitches.min(), let maximum = pitches.max() else { return }
             let low = Double(minimum + shift - 2)
             let span = Double(maximum - minimum + 4)
             let timeSpan = max(0.1, phrase.end - phrase.start)
@@ -459,23 +524,32 @@ private struct PitchLane: View {
                 line.addLine(to: CGPoint(x: size.width, y: row))
                 context.stroke(line, with: .color(.gray.opacity(0.2)), lineWidth: 1)
             }
-            if let targetNoteIndex, score.notes.indices.contains(targetNoteIndex) {
+            if let targetNoteIndex, indices.contains(targetNoteIndex) {
                 let targetY = y(Double(score.notes[targetNoteIndex].midi + shift))
                 let band = CGRect(x: 0, y: targetY - size.height / CGFloat(span) / 2,
                                   width: size.width, height: size.height / CGFloat(span))
-                context.fill(Path(band), with: .color(.green.opacity(0.12)))
+                context.fill(Path(band), with: .color(.accentColor.opacity(0.15)))
                 var guide = Path()
                 guide.move(to: CGPoint(x: 0, y: targetY))
                 guide.addLine(to: CGPoint(x: size.width, y: targetY))
-                context.stroke(guide, with: .color(.mint), lineWidth: 2)
-            } else if readings.isEmpty {
-              for (offset, note) in notes.enumerated() {
-                let status = feedback?.notes.first { $0.noteIndex == phrase.noteRange.lowerBound + offset }?.status
-                let color: Color = status == .passed ? .green : status == nil ? .mint : .orange
+                context.stroke(guide, with: .color(.accentColor.opacity(0.45)), lineWidth: 1)
+            }
+            for index in indices {
+                let note = score.notes[index]
+                let isTarget = index == targetNoteIndex
+                let color = noteColor(at: index)
                 let rect = CGRect(x: x(note.onset), y: y(Double(note.midi + shift)) - 5,
                                   width: max(3, x(note.onset + note.duration) - x(note.onset)), height: 10)
-                context.fill(Path(roundedRect: rect, cornerRadius: 5), with: .color(color))
-              }
+                let block = Path(roundedRect: rect, cornerRadius: 5)
+                context.fill(block, with: .color(color))
+                if isTarget {
+                    context.stroke(block, with: .color(.accentColor), lineWidth: 2)
+                    if let lyric = note.lyric?.trimmingCharacters(in: .whitespacesAndNewlines), !lyric.isEmpty {
+                        let labelX = max(17, min(size.width - 17, rect.midX))
+                        context.draw(Text(lyric).font(.caption2.bold()), at: CGPoint(x: labelX, y: rect.minY - 3),
+                                     anchor: .bottom)
+                    }
+                }
             }
             var sung = Path()
             var drawing = false
@@ -494,6 +568,102 @@ private struct PitchLane: View {
         .accessibilityLabel(String(localized: "旋律与跟唱音高曲线"))
         .overlay(alignment: .topLeading) {
             if !readings.isEmpty { Text(String(localized: "最近 8 秒")).font(.caption2).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func noteColor(at index: Int) -> Color {
+        let status = feedback?.notes.first { $0.noteIndex == index }?.status
+        if passedNotes.contains(index) || status == .passed { return .green.opacity(0.65) }
+        if index == targetNoteIndex { return .accentColor }
+        if status == .low || status == .high { return .red }
+        if skippedNotes.contains(index) || status == .missed { return .orange }
+        return .mint.opacity(0.55)
+    }
+}
+
+private struct TuningNeedle: View {
+    let cents: Double?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let height = max(1, proxy.size.height - 24)
+            ZStack(alignment: .topTrailing) {
+                Rectangle()
+                    .fill(.secondary.opacity(0.35))
+                    .frame(width: 1, height: height)
+                    .offset(x: -2, y: 12)
+                tick("+100¢", at: 12)
+                tick("0¢", at: 12 + height / 2)
+                tick("−100¢", at: 12 + height)
+                if let cents {
+                    let position = (100 - min(100, max(-100, cents))) / 200
+                    Circle()
+                        .fill(abs(cents) <= 50 ? Color.green : .orange)
+                        .frame(width: 8, height: 8)
+                        .offset(x: 1, y: 8 + height * CGFloat(position))
+                }
+            }
+        }
+        .frame(width: 49)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(String(localized: "与目标音的偏差"))
+        .accessibilityValue(cents.map { String(format: String(localized: "%+.0f 音分"), $0) } ?? "—")
+    }
+
+    private func tick(_ label: String, at y: CGFloat) -> some View {
+        HStack(spacing: 3) {
+            Text(label).font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary)
+            Rectangle().fill(.secondary).frame(width: 7, height: 1)
+        }
+        .offset(y: y - 6)
+    }
+}
+
+private struct VocalPlacementPanel: View {
+    let anchor: PlacementAnchorCue
+    let live: LivePlacementFeedback?
+    let isPlayingReference: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(String(localized: "发声位置导航")).font(.headline)
+            HStack(spacing: 8) {
+                Text("\(anchor.zoneLabel) · \(anchor.targetNoteName)")
+                    .font(.caption.bold())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.16), in: Capsule())
+                if let lyric = anchor.targetLyric {
+                    Text(lyric).font(.subheadline.bold()).foregroundStyle(.secondary)
+                }
+            }
+            Text(anchor.placementTip).font(.subheadline)
+            if let tip = anchor.intervalJumpTip {
+                Label(tip, systemImage: "arrow.up.and.down")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            if isPlayingReference {
+                Label(String(localized: "先听导音，结束后轻轻起唱"), systemImage: "speaker.wave.2")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if let live {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(live.headline).font(.subheadline.bold()).foregroundStyle(color(for: live.severity))
+                    if live.detail != anchor.placementTip {
+                        Text(live.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func color(for severity: PlacementSeverity) -> Color {
+        switch severity {
+        case .locked: .green
+        case .adjust: .orange
+        case .warning: .red
         }
     }
 }

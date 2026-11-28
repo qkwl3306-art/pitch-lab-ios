@@ -9,6 +9,25 @@ struct ToneSequenceEvent: Equatable, Sendable {
 enum ToneSequenceRenderer {
     static let releaseDuration = 0.12
 
+    static func renderCue(midi: Int, duration: Double = 0.32, sampleRate: Double = 44_100) -> [Float] {
+        guard (0...127).contains(midi), duration > 0, duration <= 5,
+              (8_000...192_000).contains(sampleRate) else { return [] }
+        let frames = Int((duration * sampleRate).rounded(.up))
+        let frequency = NoteMath.frequency(midi: midi)
+        let attack = min(0.012, duration / 4)
+        let release = min(0.085, duration / 2)
+        return (0..<frames).map { index in
+            let time = Double(index) / sampleRate
+            let phase = 2 * Double.pi * frequency * time
+            let releasePosition = max(0, (time - (duration - release)) / release)
+            let tail = max(0, (exp(-5 * releasePosition) - exp(-5)) / (1 - exp(-5)))
+            let envelope = min(1, time / attack) * exp(-2 * time) * tail
+            let tone = sin(phase) + 0.25 * exp(-3 * time) * sin(2 * phase)
+                + 0.10 * exp(-7 * time) * sin(3 * phase)
+            return Float(0.72 * envelope * tone)
+        }
+    }
+
     static func transposed(_ events: [ToneSequenceEvent], by semitones: Int) -> [ToneSequenceEvent] {
         events.map { ToneSequenceEvent(midi: $0.midi + semitones, onset: $0.onset, duration: $0.duration) }
     }
