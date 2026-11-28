@@ -122,10 +122,15 @@ final class PitchLabUITests: XCTestCase {
         let option = app.buttons[title].firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 5))
         option.tap()
-        let done = app.buttons["support-settings-done"]
-        if done.isHittable { done.tap() }
         let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: picker)
-        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+        if XCTWaiter.wait(for: [dismissed], timeout: 2) != .completed {
+            let done = app.buttons["support-settings-done"]
+            if done.waitForExistence(timeout: 2) && done.isHittable {
+                done.tap()
+            }
+            let finalDismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: picker)
+            XCTAssertEqual(XCTWaiter.wait(for: [finalDismissed], timeout: 5), .completed)
+        }
     }
 
     @MainActor
