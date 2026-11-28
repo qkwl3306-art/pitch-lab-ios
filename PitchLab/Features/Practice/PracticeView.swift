@@ -36,6 +36,8 @@ struct PracticeView: View {
                             selectedID = nil
                         }
                     }
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) { SupportSettingsButton() }
                 }
             }
             .sheet(isPresented: $showFiles) {

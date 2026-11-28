@@ -1,6 +1,27 @@
 import XCTest
 
 final class PitchLabUITests: XCTestCase {
+    func testAcademyAssessmentAndSettingsAreAccessibleWithoutPurchase() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        XCTAssertEqual(app.tabBars.buttons.count, 5)
+        XCTAssertTrue(app.buttons["academy-assessment"].waitForExistence(timeout: 5))
+        app.buttons["support-settings"].tap()
+        XCTAssertTrue(app.buttons["恢复购买"].waitForExistence(timeout: 5))
+        app.buttons["support-settings-done"].tap()
+        app.buttons["academy-assessment"].tap()
+        XCTAssertTrue(app.buttons["academy-record"].waitForExistence(timeout: 5))
+    }
+
+    func testExamListRemainsReachableFromLockedEarTrainingTab() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        app.tabBars.buttons["听音测试"].tap()
+        app.buttons["academy-quiz-exams"].tap()
+        XCTAssertTrue(app.navigationBars["视唱练耳考级"].waitForExistence(timeout: 5))
+    }
     func testPianoOpensAndPlays() {
         let app = XCUIApplication()
         app.launchArguments += ["--ui-test-unlocked", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

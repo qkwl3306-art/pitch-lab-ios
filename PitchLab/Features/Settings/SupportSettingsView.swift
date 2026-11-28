@@ -1,10 +1,23 @@
 import SwiftUI
 
+struct SupportSettingsButton: View {
+    @State private var showSettings = false
+
+    var body: some View {
+        Button("support.tab", systemImage: "gearshape") { showSettings = true }
+            .labelStyle(.iconOnly)
+            .accessibilityIdentifier("support-settings")
+        .sheet(isPresented: $showSettings) { SupportSettingsView(showsDone: true) }
+    }
+}
+
 struct SupportSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var showMailUnavailable = false
     @State private var copied = false
     private static let email = "1694463808@qq.com"
+    var showsDone = false
 
     var body: some View {
         NavigationStack {
@@ -29,6 +42,13 @@ struct SupportSettingsView: View {
                 }
             }
             .navigationTitle("support.title")
+            .toolbar {
+                if showsDone {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("完成") { dismiss() }.accessibilityIdentifier("support-settings-done")
+                    }
+                }
+            }
             .alert("support.noMail", isPresented: $showMailUnavailable) {
                 Button("support.copy") {
                     UIPasteboard.general.string = Self.email

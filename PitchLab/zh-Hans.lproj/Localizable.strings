@@ -161,3 +161,5 @@
 "access.failed" = "无法完成 App Store 请求，请重试。";
 "access.restored" = "练习权限已恢复。";
 "access.nothingToRestore" = "未找到有效的练习权限。";
+"学院" = "学院";
+"考级" = "考级";

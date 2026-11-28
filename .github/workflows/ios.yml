@@ -1,7 +1,7 @@
 name: Build iOS
 on:
   push:
-    branches: [main, feat/native-music-tools, fix/iphone-layout-and-tab-crashes, feat/phrase-singing, feat/singing-audio, feat/continuous-self-paced-singing]
+    branches: [main, feat/native-music-tools, fix/iphone-layout-and-tab-crashes, feat/phrase-singing, feat/singing-audio, feat/continuous-self-paced-singing, feat/vocal-mastery-suite]
   workflow_dispatch:
 
 jobs:
@@ -26,7 +26,7 @@ jobs:
         run: |
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(v["udid"] for devices in d.values() for v in devices if "iPhone" in v["name"] and v["state"] != "unavailable"))')
           echo "id=$SIM_ID" >> "$GITHUB_OUTPUT"
-      - name: Run unit tests
+      - name: Run unit and UI tests
         run: xcodebuild test -project PitchLab.xcodeproj -scheme PitchLab -destination 'platform=iOS Simulator,id=${{ steps.simulator.outputs.id }}' -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO
       - name: Upload test diagnostics
         if: always()
@@ -48,7 +48,7 @@ jobs:
       - name: Build unsigned device app
         run: xcodebuild build -project PitchLab.xcodeproj -scheme PitchLab -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
       - name: Verify launch screen and document declarations
-        run: python3 -c 'import plistlib; p="build/Build/Products/Release-iphoneos/PitchLab.app/Info.plist"; data=plistlib.load(open(p,"rb")); assert "UILaunchScreen" in data, data.keys(); types=data["UTImportedTypeDeclarations"]; exts={ext for item in types for ext in item.get("UTTypeTagSpecification",{}).get("public.filename-extension",[])}; assert {"svp","musicxml","mxl","lrc"} <= exts, exts; docs={t for item in data["CFBundleDocumentTypes"] for t in item["LSItemContentTypes"]}; assert {"com.qkwl3306art.pitchlab.svp","public.midi-audio"} <= docs, docs'
+        run: python3 -c 'import plistlib; p="build/Build/Products/Release-iphoneos/PitchLab.app/Info.plist"; data=plistlib.load(open(p,"rb")); assert "UILaunchScreen" in data, data.keys(); assert data["NSMicrophoneUsageDescription"], data.keys(); types=data["UTImportedTypeDeclarations"]; exts={ext for item in types for ext in item.get("UTTypeTagSpecification",{}).get("public.filename-extension",[])}; assert {"svp","musicxml","mxl","lrc"} <= exts, exts; docs={t for item in data["CFBundleDocumentTypes"] for t in item["LSItemContentTypes"]}; assert {"com.qkwl3306art.pitchlab.svp","public.midi-audio"} <= docs, docs'
       - name: Package unsigned IPA
         shell: bash
         run: |

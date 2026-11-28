@@ -1,0 +1,84 @@
+PitchLab Vocal Academy implementation report
+==========================================
+
+The Academy adds free L0 previews and a four-step placement assessment,
+L0–L8 lessons, an adaptive 16- or 21-minute daily plan, technique labs,
+eight graded exams and on-device progress history. The fourth assessment
+step includes a short dynamics exercise to populate the technique baseline.
+MPT retests update the breath axis and daily plan. A passaggio can be
+suggested from a sweep and confirmed or edited by the learner. Advanced
+recordings and exams use the existing StoreKit PracticeGate.
+
+The opt-in Academy capture mode uses the existing AVAudioEngine tap and
+publishes immutable PCM snapshots, 50 Hz pitch observations and 10 ms
+envelope points. The original pitch-only path remains in use by existing
+features. Closure uses a Hann-windowed 4,096-sample Accelerate FFT,
+normalized autocorrelation and spectral harmonic energy. The Academy adds
+onset, vibrato, loudness-envelope and bridge continuity analysis. Raw PCM
+stays in memory. Scores and acoustic estimates are for practice guidance.
+
+The app has five tabs. Settings is in the Academy and Singing toolbars.
+Ear Training keeps its existing interaction and has a link to the exam
+list. XcodeGen already includes the feature folders. ZIPFoundation remains
+the sole package dependency. English and Simplified Chinese microphone copy
+describe local pitch and acoustics processing.
+
+Verification on Windows
+-----------------------
+
+py -3.11 scripts/verify_swift_and_dsp.py  (Python 3.11.9, exit 0)
+  81 Swift app and unit-test files passed lexical and import checks.
+  Five tabs, routes, XcodeGen sources, CI branch and Info.plist inputs passed.
+  Breathy   H1-H2 +12.85 dB, HNR  5.74 dB, f0 234.68 Hz
+  Balanced H1-H2  +1.91 dB, HNR 24.13 dB, f0 234.37 Hz
+  Pressed   H1-H2  -6.64 dB, HNR 31.95 dB, f0 234.34 Hz
+  Detected 5.51 Hz vibrato, 9.50 Hz tremolo, wide wobble and straight tone.
+
+git diff --check passed. Added XCTest coverage for raw snapshots, acoustics,
+dynamics, passaggio, radar, plans, grading and persistence. Added UI
+coverage for free L0, Settings and the exam entry from Ear Training.
+Windows has no Swift compiler, Apple SDK or xcodebuild. The XCTest and UI
+suites, generated app Info.plist and on-device microphone behavior require
+the macOS iOS workflow or Xcode to verify.
+
+Added files
+-----------
+
+PitchLab/Audio/VocalAcousticsAnalyzer.swift
+PitchLab/Audio/VocalFrameSnapshot.swift
+PitchLab/Audio/VocalPerformance.swift
+PitchLab/Features/Academy/AcademyCurriculum.swift
+PitchLab/Features/Academy/AcademyExercisePanel.swift
+PitchLab/Features/Academy/AcademyHomeView.swift
+PitchLab/Features/Academy/AcademyModels.swift
+PitchLab/Features/Academy/AcademyRecording.swift
+PitchLab/Features/Academy/BreathAndPitchGymView.swift
+PitchLab/Features/Academy/ClosureLabView.swift
+PitchLab/Features/Academy/GradedExamView.swift
+PitchLab/Features/Academy/RadarChartView.swift
+PitchLab/Features/Academy/TechniquesLabView.swift
+PitchLab/Features/Academy/VocalAssessmentView.swift
+PitchLabTests/VocalAcademyTests.swift
+PitchLabTests/VocalAcousticsAnalyzerTests.swift
+scripts/verify_swift_and_dsp.py
+codex_pitchlab_report.txt
+
+Local Git delivery
+------------------
+
+This worktree's Git index is stored in the parent repository's .git folder
+outside the sandbox's writable root. Git denied creation of index.lock.
+The feature commit was made on feat/vocal-mastery-suite in a temporary
+repository and delivered as artifact/PitchLab-vocal-mastery-suite.bundle.
+The checked-out original worktree contains the edits and still points at
+02135a1e5fcc6eeb440ba65d90cb8e822cd103a5. No remote push was made.
+
+To install the bundled commit, first confirm that the branch still points
+at the base above and that the worktree contains the intended edits. In
+a terminal with access to the parent Git directory, run:
+
+  git fetch artifact/PitchLab-vocal-mastery-suite.bundle feat/vocal-mastery-suite
+  git reset --mixed FETCH_HEAD
+  git status --short --branch
+
+The mixed reset keeps the working files and updates the index and branch.

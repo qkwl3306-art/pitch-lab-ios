@@ -6,20 +6,28 @@ struct QuizView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 24) {
-                    if model.session.isFinished {
-                        results
-                    } else {
-                        quiz
+            PracticeGate {
+                ScrollView {
+                    VStack(spacing: 24) {
+                        if model.session.isFinished {
+                            results
+                        } else {
+                            quiz
+                        }
                     }
+                    .padding()
                 }
-                .padding()
+                .background(Color(.systemGroupedBackground))
+                .onAppear { if !model.session.isFinished { model.playCurrent() } }
+                .onDisappear { model.stop() }
             }
-            .background(Color(.systemGroupedBackground))
             .navigationTitle("听音测试")
-            .onAppear { if !model.session.isFinished { model.playCurrent() } }
-            .onDisappear { model.stop() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink("考级") { GradedExamView() }
+                        .accessibilityIdentifier("academy-quiz-exams")
+                }
+            }
         }
     }
 

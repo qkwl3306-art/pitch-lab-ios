@@ -1,2 +1,2 @@
 "CFBundleDisplayName" = "PitchLab";
-"NSMicrophoneUsageDescription" = "PitchLab uses the microphone to measure your pitch in real time. Audio is processed on your device.";
+"NSMicrophoneUsageDescription" = "PitchLab uses the microphone to measure pitch and vocal acoustics in real time. Audio is processed on your device.";
