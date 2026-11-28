@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import PitchLab
 
@@ -57,7 +58,10 @@ final class PitchDetectorTests: XCTestCase {
         let rate = 48_000.0
         let processor = PracticeVoiceFrameProcessor(sampleRate: rate)
         func samples(_ range: Range<Int>) -> [Float] {
-            range.map { Float(0.015 * sin(2 * Double.pi * 220 * Double($0) / rate)) }
+            range.map { index in
+                let phase: Double = 2 * .pi * 220 * Double(index) / rate
+                return Float(0.015 * sin(phase))
+            }
         }
         func process(_ range: Range<Int>) -> [VocalFrameSnapshot] {
             processor.process(samples(range), bufferEndTime: 100 + Double(range.upperBound) / rate,
@@ -85,7 +89,10 @@ final class PitchDetectorTests: XCTestCase {
         let quiet = processor.process(Array(repeating: 0, count: 4_096), bufferEndTime: 100, sampleTime: 0)
         XCTAssertEqual(quiet.count, 3)
         XCTAssertTrue(quiet.allSatisfy { $0.pitchHz == nil })
-        let hum = (0..<1_024).map { Float(0.0034 * sin(2 * Double.pi * 220 * Double($0) / rate)) }
+        let hum = (0..<1_024).map { index in
+            let phase: Double = 2 * .pi * 220 * Double(index) / rate
+            return Float(0.0034 * sin(phase))
+        }
         let onset = processor.process(hum, bufferEndTime: 100 + 1_024 / rate, sampleTime: 4_096)
         XCTAssertEqual(onset.first?.pitchHz ?? 0, 220, accuracy: 4)
     }
@@ -96,7 +103,9 @@ final class PitchDetectorTests: XCTestCase {
             let phase = 2 * Double.pi * 220 * Double(index) / sampleRate
             seed = 1_664_525 &* seed &+ 1_013_904_223
             let noiseSample = 2 * Double(seed) / Double(UInt32.max) - 1
-            return Float(0.0034 * (sin(phase) + 0.22 * sin(2 * phase) + noise * noiseSample))
+            let tone: Double = sin(phase) + 0.22 * sin(2 * phase)
+            let sample: Double = 0.0034 * (tone + noise * noiseSample)
+            return Float(sample)
         }
     }
 }

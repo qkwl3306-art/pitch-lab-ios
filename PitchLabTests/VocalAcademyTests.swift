@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import PitchLab
 
@@ -10,7 +11,7 @@ final class VocalAcademyTests: XCTestCase {
         let range = VocalRange(low: 57, high: 68)
         let plan = AcademyCurriculum.plan(scores: score, mpt: 4, range: range)
         XCTAssertEqual(plan.entries.first?.drill, .breath)
-        XCTAssertTrue((15...25).contains(plan.entries.reduce(0) { $0 + $1.minutes }))
+        XCTAssertTrue((15...25).contains(plan.minutes))
         XCTAssertTrue(plan.entries.compactMap(\.targetMIDI).allSatisfy { (57...68).contains($0) })
         XCTAssertLessThan(plan.entries[0].holdSeconds, AcademyCurriculum.plan(scores: score, mpt: 20, range: range).entries[0].holdSeconds)
     }
@@ -25,7 +26,8 @@ final class VocalAcademyTests: XCTestCase {
         var failedTask = good
         failedTask[0] = 0
         XCTAssertEqual(exam.grade(answers: answers, taskScores: failedTask)?.passed, false)
-        XCTAssertEqual(exam.grade(answers: exam.questions.map { ($0.correctIndex + 1) % $0.options.count }, taskScores: good)?.passed, false)
+        let wrongAnswers = exam.questions.map { ($0.correctIndex + 1) % $0.options.count }
+        XCTAssertEqual(exam.grade(answers: wrongAnswers, taskScores: good)?.passed, false)
     }
 
     func testProgressAndAttemptsRoundTrip() throws {

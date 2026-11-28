@@ -13,53 +13,95 @@ struct DynamicsAndBridgeMetrics {
         guard let first = voiced.first, let last = voiced.last,
               last.time - first.time >= 1.5 else { return nil }
         let segment = readings.filter { (first.time...last.time).contains($0.time) }
-        let span = last.time - first.time
-        let ideal = segment.map { 1 - abs(2 * ($0.time - first.time) / span - 1) }
+        let span: Double = last.time - first.time
         let levels = segment.map(\.rmsDBFS)
-        let levelCenter = levels.reduce(0, +) / Double(levels.count)
-        let idealCenter = ideal.reduce(0, +) / Double(ideal.count)
-        let pairs = zip(levels, ideal).map { level, target in (level - levelCenter, target - idealCenter) }
-        let numerator = pairs.reduce(0.0) { $0 + $1.0 * $1.1 }
-        let lhs = pairs.reduce(0.0) { $0 + $1.0 * $1.0 }
-        let rhs = pairs.reduce(0.0) { $0 + $1.1 * $1.1 }
-        let correlation = numerator / sqrt(max(1e-12, lhs * rhs))
-        let loudness = min(1, max(0, ((levels.max() ?? -120) - (levels.min() ?? -120) - 4) / 12))
+        var ideal: [Double] = []
+        ideal.reserveCapacity(segment.count)
+        var levelSum: Double = 0
+        var idealSum: Double = 0
+        for reading in segment {
+            let position: Double = 2 * (reading.time - first.time) / span
+            let target: Double = 1 - abs(position - 1)
+            ideal.append(target)
+            levelSum += reading.rmsDBFS
+            idealSum += target
+        }
+        let levelCenter: Double = levelSum / Double(segment.count)
+        let idealCenter: Double = idealSum / Double(segment.count)
+        var numerator: Double = 0
+        var levelSquares: Double = 0
+        var idealSquares: Double = 0
+        for index in segment.indices {
+            let levelDelta: Double = levels[index] - levelCenter
+            let idealDelta: Double = ideal[index] - idealCenter
+            numerator += levelDelta * idealDelta
+            levelSquares += levelDelta * levelDelta
+            idealSquares += idealDelta * idealDelta
+        }
+        let correlation: Double = numerator / sqrt(max(1e-12, levelSquares * idealSquares))
+        let levelRange: Double = (levels.max() ?? -120) - (levels.min() ?? -120)
+        let loudness: Double = min(1, max(0, (levelRange - 4) / 12))
         let cents = voiced.compactMap(\.cents).sorted()
         let pitchDrift = cents[(cents.count - 1) * 9 / 10] - cents[(cents.count - 1) / 10]
-        let coverage = min(Double(voiced.count) / Double(segment.count), VocalPerformance.coverage(voiced, during: span))
-        return vocalScore(100 * max(0, correlation) * loudness * coverage - 0.30 * max(0, pitchDrift - 20))
+        let voicedFraction: Double = Double(voiced.count) / Double(segment.count)
+        let coverage: Double = min(voicedFraction, VocalPerformance.coverage(voiced, during: span))
+        let dynamicsScore: Double = 100 * max(0, correlation) * loudness * coverage
+        let driftPenalty: Double = 0.30 * max(0, pitchDrift - 20)
+        return vocalScore(dynamicsScore - driftPenalty)
     }
 
     static func bridge(_ readings: [VocalReading], passaggio: ClosedRange<Int>) -> Bridge? {
-        let voiced = readings.compactMap { reading in reading.cents.map { (reading, $0) } }
+        let voiced: [(reading: VocalReading, cents: Double)] = readings.compactMap { reading in
+            reading.cents.map { (reading, $0) }
+        }
         guard let first = voiced.first, let last = voiced.last, voiced.count >= 12,
-              last.0.time - first.0.time >= 0.45 else { return nil }
+              last.reading.time - first.reading.time >= 0.45 else { return nil }
         let low = Double(passaggio.lowerBound) * 100
         let high = Double(passaggio.upperBound) * 100
         let focus = (low - 150)...(high + 150)
-        let pitch = voiced.map { $0.1 }
+        let pitch = voiced.map { $0.cents }
         let crossed = (pitch.min() ?? low) <= low + 25 && (pitch.max() ?? high) >= high - 25
         var jumps = 0
         var dropouts = 0
-        var path = 0.0
-        var displacement = 0.0
-        let zonePairs = zip(voiced, voiced.dropFirst()).filter { a, b in
-            min(a.1, b.1) <= focus.upperBound && max(a.1, b.1) >= focus.lowerBound
-        }
-        for (a, b) in zonePairs {
-            let change = b.1 - a.1
-            path += abs(change)
+        var reversals = 0
+        var path: Double = 0
+        var displacement: Double = 0
+        var previousZoneChange: Double?
+        for index in voiced.indices.dropFirst() {
+            let start = voiced[index - 1]
+            let end = voiced[index]
+            guard min(start.cents, end.cents) <= focus.upperBound,
+                  max(start.cents, end.cents) >= focus.lowerBound else { continue }
+
+            let change: Double = end.cents - start.cents
+            let magnitude: Double = abs(change)
+            path += magnitude
             displacement += change
-            if abs(change) > 220 { jumps += 1 }
-            let between = readings.filter { $0.time > a.0.time && $0.time < b.0.time }
-            if b.0.time - a.0.time > 0.085 || abs(a.0.rmsDBFS - b.0.rmsDBFS) > 12
-                || between.contains(where: { $0.rmsDBFS < min(a.0.rmsDBFS, b.0.rmsDBFS) - 12 }) {
+            if magnitude > 220 { jumps += 1 }
+
+            // Compare consecutive in-zone changes even when intervening pairs are outside the focus.
+            if let previousZoneChange, previousZoneChange * change < 0,
+               abs(previousZoneChange) > 15, magnitude > 15 {
+                reversals += 1
+            }
+            previousZoneChange = change
+
+            let startTime: Double = start.reading.time
+            let endTime: Double = end.reading.time
+            let duration: Double = endTime - startTime
+            let levelChange: Double = abs(start.reading.rmsDBFS - end.reading.rmsDBFS)
+            if duration > 0.085 || levelChange > 12 {
                 dropouts += 1
+                continue
+            }
+            let levelFloor: Double = min(start.reading.rmsDBFS, end.reading.rmsDBFS) - 12
+            for reading in readings where reading.time > startTime && reading.time < endTime {
+                if reading.rmsDBFS < levelFloor {
+                    dropouts += 1
+                    break
+                }
             }
         }
-        // A return sweep is valid too. Ignore smooth reversals and penalize local direction changes.
-        let changes = zonePairs.map { start, end in end.1 - start.1 }
-        let reversals = zip(changes, changes.dropFirst()).filter { a, b in a * b < 0 && abs(a) > 15 && abs(b) > 15 }.count
         let travel = min(1, max(abs(displacement), path / 2) / max(100, high - low))
         let result = 100 * travel - 30 * Double(jumps) - 25 * Double(dropouts) - 4 * Double(reversals)
         return Bridge(score: crossed ? vocalScore(result) : min(35, vocalScore(result)),
@@ -92,8 +134,10 @@ struct FiveDimensionScore: Codable, Equatable {
 enum VocalPerformance {
     static func coverage(_ readings: [VocalReading], during duration: Double) -> Double {
         guard duration > 0, !readings.isEmpty else { return 0 }
-        let observed = zip(readings, readings.dropFirst()).reduce(0.02) { total, next in
-            total + min(0.024, max(0, next.1.time - next.0.time))
+        var observed: Double = 0.02
+        for index in readings.indices.dropFirst() {
+            let interval: Double = readings[index].time - readings[index - 1].time
+            observed += min(0.024, max(0, interval))
         }
         return min(1, observed / duration)
     }

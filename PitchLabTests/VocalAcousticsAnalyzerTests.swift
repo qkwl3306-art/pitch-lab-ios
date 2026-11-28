@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import PitchLab
 
@@ -20,7 +21,10 @@ final class VocalAcousticsAnalyzerTests: XCTestCase {
 
     func testVibratoTrendTremoloWobbleAndGaps() throws {
         func result(_ rate: Double, _ extent: Double) -> VibratoMetrics? {
-            VocalAcousticsAnalyzer().vibrato(readings { t in 20 * t + extent * sin(2 * .pi * rate * t) })
+            VocalAcousticsAnalyzer().vibrato(readings { time in
+                let phase: Double = 2 * .pi * rate * time
+                return 20 * time + extent * sin(phase)
+            })
         }
         let healthy = try XCTUnwrap(result(5.5, 45))
         XCTAssertEqual(healthy.state, .healthyVibrato)
@@ -59,10 +63,27 @@ final class VocalAcousticsAnalyzerTests: XCTestCase {
         XCTAssertGreaterThan(DynamicsAndBridgeMetrics.bridge(gap, passaggio: zone)?.levelBreaks ?? 0, 0)
     }
 
+    func testPassaggioCountsReversalAcrossPairsOutsideTheFocusZone() throws {
+        let offsets: [Double] = [400, 380, 350, 310, 270, 230, 190, 160, 140, 120,
+                                 140, 160, 200, 250, 300, 350, 400, 450, 500]
+        let tonic = NoteMath.frequency(midi: 60)
+        let sweep = offsets.enumerated().map { index, cents in
+            let frequency = tonic * pow(2, cents / 1_200)
+            return VocalReading(time: Double(index) * 0.04, pitchHz: frequency, rmsDBFS: -25)
+        }
+        let result = try XCTUnwrap(DynamicsAndBridgeMetrics.bridge(sweep, passaggio: 63...65))
+        XCTAssertEqual(result.score, 96)
+        XCTAssertEqual(result.pitchBreaks, 0)
+        XCTAssertEqual(result.levelBreaks, 0)
+        XCTAssertTrue(result.crossedZone)
+    }
+
     func testOnsetIsMeasuredFromEnvelopeAndRequiresQuietLeadIn() {
         func rise(_ step: Double) -> [VocalEnvelopePoint] {
             (0..<24).map { i in
-                VocalEnvelopePoint(time: 0.01 * Double(i), dbFS: min(-20, -60 + step * Double(max(0, i - 3))))
+                let riseSteps = max(0, i - 3)
+                let level: Double = -60 + step * Double(riseSteps)
+                return VocalEnvelopePoint(time: 0.01 * Double(i), dbFS: min(-20, level))
             }
         }
         XCTAssertEqual(VocalOnset.measure(rise(4))?.state, .balanced)
@@ -81,10 +102,12 @@ final class VocalAcousticsAnalyzerTests: XCTestCase {
         for start in stride(from: 0, to: 120_000, by: 1_024) {
             let samples: [Float] = (start..<min(start + 1_024, 120_000)).map { index in
                 let time = Double(index) / sampleRate
-                let cents = 50 * sin(2 * .pi * 9.5 * time)
-                let hz = 250 * pow(2, cents / 1_200)
+                let modulationPhase: Double = 2 * .pi * 9.5 * time
+                let cents: Double = 50 * sin(modulationPhase)
+                let hz: Double = 250 * pow(2, cents / 1_200)
                 phase += 2 * .pi * hz / sampleRate
-                return Float(0.25 * sin(phase) + 0.12 * sin(phase * 2))
+                let sample: Double = 0.25 * sin(phase) + 0.12 * sin(phase * 2)
+                return Float(sample)
             }
             let snapshot = processor.process(samples, sampleRate: sampleRate, audioTime: 10 + Double(start) / sampleRate)
             XCTAssertEqual(snapshot.samples, samples)
@@ -92,7 +115,10 @@ final class VocalAcousticsAnalyzerTests: XCTestCase {
             readings.append(contentsOf: snapshot.readings)
         }
         XCTAssertGreaterThan(readings.count, 115)
-        XCTAssertTrue(zip(readings, readings.dropFirst()).allSatisfy { a, b in abs(b.time - a.time - 0.02) < 0.0001 })
+        for index in readings.indices.dropFirst() {
+            let spacing: Double = readings[index].time - readings[index - 1].time
+            XCTAssertLessThan(abs(spacing - 0.02), 0.0001, "Reading \(index)")
+        }
         let tremolo = try XCTUnwrap(VocalAcousticsAnalyzer().vibrato(readings))
         XCTAssertEqual(tremolo.state, .fastTremolo)
         XCTAssertEqual(tremolo.rateHz, 9.5, accuracy: 0.4)
@@ -102,9 +128,14 @@ final class VocalAcousticsAnalyzerTests: XCTestCase {
         var seed: UInt32 = 91
         return (0..<4_096).map { index in
             let phase = 2 * Double.pi * 234.375 * Double(index) / 48_000
-            let harmonics = levels.enumerated().reduce(0.0) { $0 + $1.element * sin(phase * Double($1.offset + 1)) }
+            var harmonics: Double = 0
+            for (offset, level) in levels.enumerated() {
+                let harmonicPhase: Double = phase * Double(offset + 1)
+                harmonics += level * sin(harmonicPhase)
+            }
             seed = 1_664_525 &* seed &+ 1_013_904_223
-            return Float(harmonics + noise * (2 * Double(seed) / Double(UInt32.max) - 1))
+            let noiseSample: Double = 2 * Double(seed) / Double(UInt32.max) - 1
+            return Float(harmonics + noise * noiseSample)
         }
     }
 

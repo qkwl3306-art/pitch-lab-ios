@@ -197,15 +197,17 @@ final class VocalAcousticsAnalyzer {
         guard let start = recent.firstIndex(where: { $0.cents != nil }),
               let end = recent.lastIndex(where: { $0.cents != nil }), end > start else { return nil }
         let voiced = recent[start...end].compactMap { reading in reading.cents.map { (reading.time, $0) } }
-        guard let first = voiced.first, let last = voiced.last,
-              (1.49...2.51).contains(last.0 - first.0),
-              voiced.count >= Int((last.0 - first.0) * 22),
-              zip(voiced, voiced.dropFirst()).allSatisfy({ a, b in (0.000_001...0.072).contains(b.0 - a.0) })
-        else { return nil }
+        guard let first = voiced.first, let last = voiced.last else { return nil }
+        let span: Double = last.0 - first.0
+        guard (1.49...2.51).contains(span), voiced.count >= Int(span * 22) else { return nil }
+        for index in voiced.indices.dropFirst() {
+            let interval: Double = voiced[index].0 - voiced[index - 1].0
+            guard (0.000_001...0.072).contains(interval) else { return nil }
+        }
 
         let rate = 50.0
         var cursor = 0
-        let interpolated = (0...Int((last.0 - first.0) * rate)).map { index in
+        let interpolated = (0...Int(span * rate)).map { index -> Double in
             let time = first.0 + Double(index) / rate
             while cursor + 1 < voiced.count - 1, voiced[cursor + 1].0 < time { cursor += 1 }
             let a = voiced[cursor]
@@ -222,8 +224,16 @@ final class VocalAcousticsAnalyzer {
             denominator += x * x
         }
         let trend = numerator / denominator
-        let detrended = interpolated.enumerated().map { $0.element - average - trend * (Double($0.offset) - midpoint) }
-        let extent = sqrt(2 * detrended.reduce(0) { $0 + $1 * $1 } / Double(detrended.count))
+        var detrended: [Double] = []
+        detrended.reserveCapacity(interpolated.count)
+        var squares: Double = 0
+        for (index, value) in interpolated.enumerated() {
+            let x: Double = Double(index) - midpoint
+            let residual: Double = value - average - trend * x
+            detrended.append(residual)
+            squares += residual * residual
+        }
+        let extent: Double = sqrt(2 * squares / Double(detrended.count))
         guard extent >= 12 else {
             return VibratoMetrics(rateHz: 0, extentCents: extent, regularity: 0, state: .straightTone)
         }
@@ -239,10 +249,21 @@ final class VocalAcousticsAnalyzer {
             let fraction = -detrended[i - 1] / (detrended[i] - detrended[i - 1])
             crossings.append((Double(i - 1) + fraction) / rate)
         }
-        let periods = zip(crossings, crossings.dropFirst()).map { a, b in b - a }
-        let period = periods.reduce(0, +) / Double(max(1, periods.count))
+        var periods: [Double] = []
+        var periodSum: Double = 0
+        for index in crossings.indices.dropFirst() {
+            let interval: Double = crossings[index] - crossings[index - 1]
+            periods.append(interval)
+            periodSum += interval
+        }
+        let period: Double = periodSum / Double(max(1, periods.count))
         let crossingRate = period > 0 ? 1 / period : fftRate
-        let variability = periods.isEmpty ? 1 : sqrt(periods.reduce(0) { $0 + pow($1 - period, 2) } / Double(periods.count)) / period
+        var squaredDeviations: Double = 0
+        for interval in periods {
+            let deviation: Double = interval - period
+            squaredDeviations += pow(deviation, 2)
+        }
+        let variability: Double = periods.isEmpty ? 1 : sqrt(squaredDeviations / Double(periods.count)) / period
         let neighborhood = max(1, peak - 8)...min(spectrum.count - 1, peak + 8)
         let tonalFraction = spectrum[neighborhood].reduce(0, +) / max(spectrum.dropFirst().reduce(0, +), 1e-12)
         let agreement = min(1, abs(fftRate - crossingRate) / 2)
@@ -265,7 +286,12 @@ final class VocalAcousticsAnalyzer {
 
     static func level<T: BinaryFloatingPoint>(_ samples: [T]) -> Double {
         guard !samples.isEmpty, samples.allSatisfy({ $0.isFinite }) else { return -120 }
-        return db(samples.reduce(0.0) { $0 + Double($1) * Double($1) } / Double(samples.count))
+        var power: Double = 0
+        for sample in samples {
+            let value = Double(sample)
+            power += value * value
+        }
+        return db(power / Double(samples.count))
     }
 
     private static func period(_ samples: [Double], sampleRate: Double) -> (hz: Double, correlation: Double)? {

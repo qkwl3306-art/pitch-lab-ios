@@ -1,6 +1,9 @@
+import CoreGraphics
+import Foundation
 import XCTest
 
 final class PitchLabUITests: XCTestCase {
+    @MainActor
     func testAcademyAssessmentAndSettingsAreAccessibleWithoutPurchase() {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
@@ -14,6 +17,7 @@ final class PitchLabUITests: XCTestCase {
         XCTAssertTrue(app.buttons["academy-record"].waitForExistence(timeout: 5))
     }
 
+    @MainActor
     func testExamListRemainsReachableFromLockedEarTrainingTab() {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
@@ -22,6 +26,8 @@ final class PitchLabUITests: XCTestCase {
         app.buttons["academy-quiz-exams"].tap()
         XCTAssertTrue(app.navigationBars["视唱练耳考级"].waitForExistence(timeout: 5))
     }
+
+    @MainActor
     func testPianoOpensAndPlays() {
         let app = XCUIApplication()
         app.launchArguments += ["--ui-test-unlocked", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
@@ -33,6 +39,7 @@ final class PitchLabUITests: XCTestCase {
         XCTAssertTrue(app.exists)
     }
 
+    @MainActor
     func testQuizOpensAndReplays() {
         let app = XCUIApplication()
         app.launchArguments += ["--ui-test-unlocked", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
@@ -44,6 +51,7 @@ final class PitchLabUITests: XCTestCase {
         XCTAssertTrue(app.exists)
     }
 
+    @MainActor
     func testPracticeLibraryOpens() {
         let app = XCUIApplication()
         app.launchArguments += ["--ui-test-unlocked", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
@@ -53,6 +61,7 @@ final class PitchLabUITests: XCTestCase {
         saveScreenshot(app, name: "练唱")
     }
 
+    @MainActor
     func testVocalPhrasePracticeOpensAndChangesPhrase() {
         let app = XCUIApplication()
         app.launchArguments.append("--ui-test-vocal-score")
@@ -75,6 +84,7 @@ final class PitchLabUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["第二句"].waitForExistence(timeout: 3))
     }
 
+    @MainActor
     func testEnglishSingingLibraryStaysAvailableWithoutAccess() {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -85,6 +95,7 @@ final class PitchLabUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Restore Purchases"].waitForExistence(timeout: 5))
     }
 
+    @MainActor
     private func saveScreenshot(_ app: XCUIApplication, name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -92,6 +103,7 @@ final class PitchLabUITests: XCTestCase {
         add(attachment)
     }
 
+    @MainActor
     func testContinuousPracticeModeRetryAndPhraseContext() {
         let app = XCUIApplication()
         app.launchArguments += ["--ui-test-vocal-score", "--ui-test-practice-capture"]

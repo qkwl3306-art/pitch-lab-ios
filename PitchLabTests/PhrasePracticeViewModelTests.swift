@@ -1,6 +1,7 @@
-import XCTest
 import AVFoundation
 import Combine
+import Foundation
+import XCTest
 @testable import PitchLab
 
 final class PhrasePracticeViewModelTests: XCTestCase {
