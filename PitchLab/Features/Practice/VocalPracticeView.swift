@@ -44,23 +44,7 @@ struct VocalPracticeView: View {
             Text("人声旋律 · \(melody?.notes.count ?? 0) 个音符 · \(phrases.count) 句")
                 .font(.headline)
             if let melody, let phrase {
-                phraseControls(melody: melody, phrase: phrase)
-                practiceControls(melody: melody, phrase: phrase)
-                    .disabled(!access.access.allowsPractice)
-                PitchLane(score: melody, phrase: phrase, shift: shift, readings: model.readings,
-                          targetNoteIndex: model.targetNoteIndex, targetCents: model.tuningCents,
-                          holdProgress: model.holdProgress, passedNotes: model.passedNoteIndices,
-                          skippedNotes: model.skippedNoteIndices,
-                          feedback: model.feedback ?? (model.phase == .idle ? lastFeedback[selectedPhrase] : nil))
-                    .frame(height: 170)
-                    .padding(12)
-                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
-                if let anchor = model.placementAnchor {
-                    VocalPlacementPanel(anchor: anchor, live: model.livePlacementFeedback,
-                                        isPlayingReference: model.isPlayingReference)
-                }
-                if !access.access.allowsPractice { PracticeAccessPanel() }
-                if let feedback = model.feedback ?? (model.phase == .idle ? lastFeedback[selectedPhrase] : nil) { results(feedback) }
+                practiceContent(melody: melody, phrase: phrase)
             } else {
                 ContentUnavailableView(String(localized: "没有可练习的旋律"), systemImage: "music.note")
             }
@@ -72,28 +56,7 @@ struct VocalPracticeView: View {
                 .ignoresSafeArea()
         }
         .sheet(isPresented: $showPaste) {
-            NavigationStack {
-                VStack(alignment: .leading) {
-                    Text(String(localized: "每行一句歌词，依次对应自动分出的句子。"))
-                        .foregroundStyle(.secondary)
-                    TextEditor(text: $pastedLyrics)
-                        .border(.secondary.opacity(0.3))
-                }
-                .padding()
-                .navigationTitle(String(localized: "粘贴歌词"))
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(String(localized: "取消")) { showPaste = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "保存")) {
-                            do {
-                                let lines = try LyricsParser.parseTXT(data: Data(pastedLyrics.utf8))
-                                try store.setLyrics(lines, for: current)
-                                showPaste = false
-                            } catch { errorMessage = error.localizedDescription }
-                        }
-                    }
-                }
-            }
+            pasteLyricsSheet
         }
         .sheet(isPresented: $showRange) {
             VocalRangeCaptureView { captured in
@@ -104,23 +67,7 @@ struct VocalPracticeView: View {
             }
         }
         .sheet(isPresented: $showPhraseText) {
-            NavigationStack {
-                TextEditor(text: $phraseText)
-                    .padding()
-                    .navigationTitle(String(localized: "编辑本句歌词"))
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button(String(localized: "取消")) { showPhraseText = false } }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button(String(localized: "保存")) {
-                                guard phrases.indices.contains(selectedPhrase) else { return }
-                                var changed = phrases
-                                changed[selectedPhrase].text = phraseText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                do { try store.updatePhrases(changed, for: current); showPhraseText = false }
-                                catch { errorMessage = error.localizedDescription }
-                            }
-                        }
-                    }
-            }
+            phraseTextSheet
         }
         .alert(String(localized: "操作失败"), isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button(String(localized: "好")) { errorMessage = nil }
@@ -150,6 +97,73 @@ struct VocalPracticeView: View {
         .onChange(of: access.access.allowsPractice) { _, allowed in
             if allowed { prewarmIfAllowed() }
             else { model.stop(); showRange = false }
+        }
+    }
+
+    @ViewBuilder
+    private func practiceContent(melody: VocalScore, phrase: VocalPhrase) -> some View {
+        let savedFeedback: PhraseFeedback? = model.phase == .idle ? lastFeedback[selectedPhrase] : nil
+        let feedback: PhraseFeedback? = model.feedback ?? savedFeedback
+        phraseControls(melody: melody, phrase: phrase)
+        practiceControls(melody: melody, phrase: phrase)
+            .disabled(!access.access.allowsPractice)
+        PitchLane(score: melody, phrase: phrase, shift: shift, readings: model.readings,
+                  targetNoteIndex: model.targetNoteIndex, targetCents: model.tuningCents,
+                  holdProgress: model.holdProgress, passedNotes: model.passedNoteIndices,
+                  skippedNotes: model.skippedNoteIndices, feedback: feedback)
+            .frame(height: 170)
+            .padding(12)
+            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        if let anchor = model.placementAnchor {
+            VocalPlacementPanel(anchor: anchor, live: model.livePlacementFeedback,
+                                isPlayingReference: model.isPlayingReference)
+        }
+        if !access.access.allowsPractice { PracticeAccessPanel() }
+        if let feedback { results(feedback) }
+    }
+
+    private var pasteLyricsSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading) {
+                Text(String(localized: "每行一句歌词，依次对应自动分出的句子。"))
+                    .foregroundStyle(.secondary)
+                TextEditor(text: $pastedLyrics)
+                    .border(.secondary.opacity(0.3))
+            }
+            .padding()
+            .navigationTitle(String(localized: "粘贴歌词"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "取消")) { showPaste = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "保存")) {
+                        do {
+                            let lines = try LyricsParser.parseTXT(data: Data(pastedLyrics.utf8))
+                            try store.setLyrics(lines, for: current)
+                            showPaste = false
+                        } catch { errorMessage = error.localizedDescription }
+                    }
+                }
+            }
+        }
+    }
+
+    private var phraseTextSheet: some View {
+        NavigationStack {
+            TextEditor(text: $phraseText)
+                .padding()
+                .navigationTitle(String(localized: "编辑本句歌词"))
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(String(localized: "取消")) { showPhraseText = false } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(String(localized: "保存")) {
+                            guard phrases.indices.contains(selectedPhrase) else { return }
+                            var changed = phrases
+                            changed[selectedPhrase].text = phraseText.trimmingCharacters(in: .whitespacesAndNewlines)
+                            do { try store.updatePhrases(changed, for: current); showPhraseText = false }
+                            catch { errorMessage = error.localizedDescription }
+                        }
+                    }
+                }
         }
     }
 
@@ -240,47 +254,19 @@ struct VocalPracticeView: View {
     }
 
     private func phraseControls(melody: VocalScore, phrase: VocalPhrase) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let title: String = phrase.text == "第 \(phrase.id + 1) 句"
+            ? String(localized: "第 \(phrase.id + 1) 句")
+            : phrase.text
+        return VStack(alignment: .leading, spacing: 10) {
             Text("第 \(selectedPhrase + 1) / \(phrases.count) 句")
                 .font(.headline)
-            Text(phrase.text == "第 \(phrase.id + 1) 句" ? String(localized: "第 \(phrase.id + 1) 句") : phrase.text).font(.title3.bold())
+            Text(title).font(.title3.bold())
             Button(String(localized: "编辑本句歌词")) { phraseText = phrase.text; showPhraseText = true }
                 .font(.caption)
             let result = passed.contains(selectedPhrase) ? String(localized: "已达标") : String(localized: "待达标")
             Text("\(phrase.noteRange.count) 个音 · 已练 \(attempts[selectedPhrase, default: 0]) 次 · \(result)")
                 .font(.caption).foregroundStyle(.secondary)
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) {
-                        ForEach(phrase.noteRange, id: \.self) { index in
-                            let isTarget = model.targetNoteIndex == index
-                            let status = model.feedback?.notes.first(where: { $0.noteIndex == index })?.status
-                            VStack(spacing: 4) {
-                                Text(NoteMath.name(midi: melody.notes[index].midi + shift))
-                                    .font(.headline.monospacedDigit())
-                                if status == .passed || model.passedNoteIndices.contains(index) {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                                } else if model.skippedNoteIndices.contains(index) {
-                                    Text(String(localized: "重练")).font(.caption2).foregroundStyle(.orange)
-                                } else if isTarget {
-                                    Text(model.targetCents.map { String(format: "%+.0f¢", $0) } ?? String(localized: "唱这个音"))
-                                        .font(.caption2).foregroundStyle(.orange)
-                                } else { Text(" ").font(.caption2) }
-                            }
-                            .frame(minWidth: 60, minHeight: 60)
-                            .background(isTarget ? Color.yellow.opacity(0.35) : .mint.opacity(0.12),
-                                        in: RoundedRectangle(cornerRadius: 10))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(isTarget ? .orange : .clear, lineWidth: 2))
-                            .id(index)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("self-paced-note-strip")
-                .onChange(of: model.targetNoteIndex) { _, index in
-                    guard let index else { return }
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(index, anchor: .center) }
-                }
-            }
+            noteStrip(melody: melody, phrase: phrase)
             ScrollView(.horizontal) {
                 HStack {
                     ForEach(phrases.indices, id: \.self) { index in
@@ -312,6 +298,47 @@ struct VocalPracticeView: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 
+    private func noteStrip(melody: VocalScore, phrase: VocalPhrase) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(phrase.noteRange, id: \.self) { index in
+                        noteCard(index: index, midi: melody.notes[index].midi + shift)
+                            .id(index)
+                    }
+                }
+            }
+            .accessibilityIdentifier("self-paced-note-strip")
+            .onChange(of: model.targetNoteIndex) { _, index in
+                guard let index else { return }
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(index, anchor: .center) }
+            }
+        }
+    }
+
+    private func noteCard(index: Int, midi: Int) -> some View {
+        let isTarget = model.targetNoteIndex == index
+        let status = model.feedback?.notes.first(where: { $0.noteIndex == index })?.status
+        let fill: Color = isTarget ? .yellow.opacity(0.35) : .mint.opacity(0.12)
+        let border: Color = isTarget ? .orange : .clear
+        return VStack(spacing: 4) {
+            Text(NoteMath.name(midi: midi))
+                .font(.headline.monospacedDigit())
+            if status == .passed || model.passedNoteIndices.contains(index) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            } else if model.skippedNoteIndices.contains(index) {
+                Text(String(localized: "重练")).font(.caption2).foregroundStyle(.orange)
+            } else if isTarget {
+                let cents = model.targetCents.map { String(format: "%+.0f¢", $0) }
+                Text(cents ?? String(localized: "唱这个音"))
+                    .font(.caption2).foregroundStyle(.orange)
+            } else { Text(" ").font(.caption2) }
+        }
+        .frame(minWidth: 60, minHeight: 60)
+        .background(fill, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(border, lineWidth: 2))
+    }
+
     private func practiceControls(melody: VocalScore, phrase: VocalPhrase) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -333,40 +360,9 @@ struct VocalPracticeView: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("self-paced-mode-picker")
             if let targetName = model.targetName {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(String(localized: "当前目标音")).font(.caption).foregroundStyle(.secondary)
-                    Text(targetName).font(.largeTitle.bold().monospacedDigit()).foregroundStyle(.orange)
-                        .accessibilityIdentifier("practice-target-note")
-                    Spacer()
-                    if practiceMode == .progressive, let end = model.progressiveEndIndex {
-                        Text("练前缀 · \(end - phrase.noteRange.lowerBound + 1) / \(phrase.noteRange.count) 音")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                }
+                targetHeader(targetName: targetName, phrase: phrase)
             }
-            HStack {
-                Button(String(localized: "听示范"), systemImage: "play.fill") {
-                    prewarmIfAllowed()
-                    model.preview(score: melody, phrase: phrase, transposition: shift)
-                }
-                if model.phase == .idle || model.phase == .finished {
-                    Button(String(localized: "准备好了"), systemImage: "mic.fill") {
-                        if model.phase == .finished {
-                            model.restart()
-                        } else {
-                            model.begin(score: melody, phrase: phrase, transposition: shift, mode: practiceMode)
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                } else {
-                    if practiceMode == .noteByNote {
-                        Button(String(localized: "下一个音")) { model.advance() }.buttonStyle(.borderedProminent)
-                    }
-                    Button(String(localized: "跳过")) { model.skipCurrent() }.buttonStyle(.bordered)
-                }
-                Button(String(localized: "停止")) { model.stop() }
-            }
-            .buttonStyle(.bordered)
+            practiceButtons(melody: melody, phrase: phrase)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) { cueOptions }
                 VStack(alignment: .leading, spacing: 8) { cueOptions }
@@ -386,6 +382,46 @@ struct VocalPracticeView: View {
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
     }
 
+    private func targetHeader(targetName: String, phrase: VocalPhrase) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(String(localized: "当前目标音")).font(.caption).foregroundStyle(.secondary)
+            Text(targetName).font(.largeTitle.bold().monospacedDigit()).foregroundStyle(.orange)
+                .accessibilityIdentifier("practice-target-note")
+            Spacer()
+            if practiceMode == .progressive, let end = model.progressiveEndIndex {
+                let prefixCount: Int = end - phrase.noteRange.lowerBound + 1
+                Text("练前缀 · \(prefixCount) / \(phrase.noteRange.count) 音")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func practiceButtons(melody: VocalScore, phrase: VocalPhrase) -> some View {
+        HStack {
+            Button(String(localized: "听示范"), systemImage: "play.fill") {
+                prewarmIfAllowed()
+                model.preview(score: melody, phrase: phrase, transposition: shift)
+            }
+            if model.phase == .idle || model.phase == .finished {
+                Button(String(localized: "准备好了"), systemImage: "mic.fill") {
+                    if model.phase == .finished {
+                        model.restart()
+                    } else {
+                        model.begin(score: melody, phrase: phrase, transposition: shift, mode: practiceMode)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                if practiceMode == .noteByNote {
+                    Button(String(localized: "下一个音")) { model.advance() }.buttonStyle(.borderedProminent)
+                }
+                Button(String(localized: "跳过")) { model.skipCurrent() }.buttonStyle(.bordered)
+            }
+            Button(String(localized: "停止")) { model.stop() }
+        }
+        .buttonStyle(.bordered)
+    }
+
     @ViewBuilder
     private var cueOptions: some View {
         Toggle(String(localized: "导音提示"), isOn: $model.autoPlayCue)
@@ -401,31 +437,40 @@ struct VocalPracticeView: View {
     }
 
     private func results(_ feedback: PhraseFeedback) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(feedback.passed ? String(localized: "本句通过，可以练下一句") : String(localized: "标出的音再练一次"))
+        let title: String = feedback.passed ? String(localized: "本句通过，可以练下一句") : String(localized: "标出的音再练一次")
+        let color: Color = feedback.passed ? .green : .orange
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(title)
                 .font(.headline)
-                .foregroundStyle(feedback.passed ? .green : .orange)
+                .foregroundStyle(color)
             ForEach(feedback.notes, id: \.noteIndex) { note in
-                HStack {
-                    Text("第 \(note.noteIndex - (phrase?.noteRange.lowerBound ?? 0) + 1) 音 · \(NoteMath.name(midi: note.targetMIDI))")
-                    Spacer()
-                    Text(statusText(note.status))
-                    if let cents = note.cents { Text(String(format: String(localized: "%+.0f 音分"), cents)) }
-                    if note.status != .passed {
-                        Button(String(localized: "重练")) {
-                            guard access.access.allowsPractice, let melody, let phrase else { return }
-                            model.retry(noteIndex: note.noteIndex, score: melody, phrase: phrase,
-                                        transposition: shift, mode: practiceMode, previousFeedback: feedback)
-                        }
-                            .font(.caption)
-                    }
-                }
-                .font(.subheadline)
-                .foregroundStyle(note.status == .passed ? .green : .primary)
+                noteResult(note, feedback: feedback)
             }
         }
         .padding(16)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private func noteResult(_ note: NoteFeedback, feedback: PhraseFeedback) -> some View {
+        let firstIndex: Int = phrase?.noteRange.lowerBound ?? 0
+        let number: Int = note.noteIndex - firstIndex + 1
+        let color: Color = note.status == .passed ? .green : .primary
+        return HStack {
+            Text("第 \(number) 音 · \(NoteMath.name(midi: note.targetMIDI))")
+            Spacer()
+            Text(statusText(note.status))
+            if let cents = note.cents { Text(String(format: String(localized: "%+.0f 音分"), cents)) }
+            if note.status != .passed {
+                Button(String(localized: "重练")) {
+                    guard access.access.allowsPractice, let melody, let phrase else { return }
+                    model.retry(noteIndex: note.noteIndex, score: melody, phrase: phrase,
+                                transposition: shift, mode: practiceMode, previousFeedback: feedback)
+                }
+                .font(.caption)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(color)
     }
 
     private func statusText(_ status: NoteFeedbackStatus) -> String {
