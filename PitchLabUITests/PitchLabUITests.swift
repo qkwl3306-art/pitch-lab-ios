@@ -25,6 +25,32 @@ final class PitchLabUITests: XCTestCase {
     }
 
     @MainActor
+    func testClosureLabOpensGuidedPractice() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        app.buttons["闭合实验室"].tap()
+        XCTAssertTrue(app.navigationBars["闭合实验室"].waitForExistence(timeout: 5))
+
+        let demo = app.buttons["closure-play-demo"]
+        if !demo.isHittable { app.swipeUp() }
+        XCTAssertTrue(demo.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["closure-pitch-down"].exists)
+        XCTAssertTrue(app.buttons["closure-pitch-up"].exists)
+        XCTAssertTrue(app.buttons["academy-record"].exists)
+    }
+
+    @MainActor
+    func testBreathGymOpensDrillDirectly() {
+        let app = XCUIApplication()
+        app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        app.buttons["呼吸与音准训练"].tap()
+        app.buttons["呼吸与 sss 气流"].tap()
+        XCTAssertTrue(app.buttons["academy-record"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testExamListRemainsReachableFromEarTrainingTab() {
         let app = XCUIApplication()
         app.launchArguments += ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]

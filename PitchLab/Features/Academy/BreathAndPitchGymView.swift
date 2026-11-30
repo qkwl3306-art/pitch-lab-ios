@@ -14,7 +14,9 @@ struct BreathAndPitchGymView: View {
 
     private func links(_ drills: [AcademyDrill]) -> some View {
         ForEach(drills) { drill in
-            NavigationLink(drill.title) { AcademyDrillPreview(drill: drill) }
+            NavigationLink(drill.title) {
+                AcademyDrillView(drill: drill).navigationTitle(drill.title)
+            }
         }
     }
 }
